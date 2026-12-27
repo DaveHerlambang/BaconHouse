@@ -1,0 +1,75 @@
+{
+  "expo": {
+    "name": "BaconHouse",
+    "slug": "baconhouse",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "baconhouse",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.baconhouse.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "BaconHouse uses the camera for dish photos, shared gallery, and family video calls.",
+        "NSMicrophoneUsageDescription": "BaconHouse uses the microphone for voice notes, recipe dictation, and family calls.",
+        "NSPhotoLibraryUsageDescription": "BaconHouse accesses your photo library to share dish and family photos."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#FFF8EC",
+        "foregroundImage": "./assets/images/icon.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.baconhouse.app",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/images/favicon.png",
+      "bundler": "metro",
+      "output": "single",
+      "name": "BaconHouse",
+      "shortName": "BaconHouse",
+      "lang": "id",
+      "backgroundColor": "#F1F5F2",
+      "themeColor": "#14453D"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-localization",
+      "expo-status-bar",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "BaconHouse accesses your photos so you can share family dishes and moments.",
+          "cameraPermission": "BaconHouse uses your camera to snap dish photos."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#14453D",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 96,
+          "resizeMode": "contain"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      }
+    }
+  }
+}

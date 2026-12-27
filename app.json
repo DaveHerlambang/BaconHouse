@@ -22,6 +22,7 @@
         "foregroundImage": "./assets/images/icon.png"
       },
       "predictiveBackGestureEnabled": false,
+      "allowBackup": false,
       "package": "com.baconhouse.app",
       "permissions": [
         "android.permission.CAMERA",
@@ -64,11 +65,15 @@
     "experiments": {
       "typedRoutes": true
     },
+    "owner": "daveherlambang",
     "extra": {
       "router": {
         "asyncRoutes": {
           "web": true
         }
+      },
+      "eas": {
+        "projectId": "85f8a1f6-8a27-4d7d-94aa-c8c9b7da2e49"
       }
     }
   }

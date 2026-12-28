@@ -142,10 +142,7 @@ function ProgressSegment({
       accessibilityRole="button"
       accessibilityLabel={`Step ${index + 1}`}
       accessibilityState={{ selected: isActive }}
-      style={({ pressed }) => [
-        styles.segmentTouch,
-        { opacity: pressed ? 0.8 : 1 },
-      ]}
+      style={styles.segmentTouch}
     >
       <View
         onLayout={(e) => {

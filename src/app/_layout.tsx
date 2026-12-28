@@ -43,7 +43,11 @@ function AppStack() {
           <Stack.Screen name="recipe/[id]" options={{ title: '' }} />
           <Stack.Screen
             name="recipe/new"
-            options={{ title: t.newRecipe.screenTitle, presentation: 'modal', animation: 'slide_from_bottom' }}
+            options={{
+              title: t.newRecipe.screenTitle,
+              animation: 'slide_from_bottom',
+              gestureEnabled: false,
+            }}
           />
           <Stack.Screen name="note/[id]" options={{ title: t.notes.editorEditTitle }} />
           <Stack.Screen name="rewards" options={{ title: t.rewards.title }} />

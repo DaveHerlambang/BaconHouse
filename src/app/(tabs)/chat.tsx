@@ -1,4 +1,5 @@
 import { Feather } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { router, useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -10,10 +11,13 @@ import {
   Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  PanResponder,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import {
@@ -27,11 +31,163 @@ import {
 } from '@/components/Motion';
 import { RecipeArt } from '@/components/RecipeArt';
 import { SmartKeyboardAvoidingView } from '@/components/SmartKeyboardAvoidingView';
-import { useT } from '@/i18n';
+import { fmt, useT } from '@/i18n';
 import { useHouseStore } from '@/store/useHouseStore';
 import { useTheme } from '@/theme/ThemeProvider';
 import { fonts } from '@/theme/themes';
-import type { ChatMessage } from '@/types/models';
+import type { ChatMessage, ChatReplyRef } from '@/types/models';
+
+const SWIPE_TRIGGER_PX = 50;
+const SWIPE_MAX_PX = 76;
+
+function SwipeableMessageRow({
+  mine,
+  onTriggerReply,
+  replyLabel,
+  accentColor,
+  surfaceMuted,
+  isDesktopWeb,
+  children,
+}: {
+  mine: boolean;
+  onTriggerReply: () => void;
+  replyLabel: string;
+  accentColor: string;
+  surfaceMuted: string;
+  isDesktopWeb: boolean;
+  children: React.ReactNode;
+}) {
+  const dragX = useRef(new Animated.Value(0)).current;
+  const triggeredRef = useRef(false);
+  const onReplyRef = useRef(onTriggerReply);
+  onReplyRef.current = onTriggerReply;
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) =>
+        g.dx > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+      onPanResponderGrant: () => {
+        triggeredRef.current = false;
+      },
+      onPanResponderMove: (_, g) => {
+        if (g.dx <= 0) {
+          dragX.setValue(0);
+          return;
+        }
+        // Smooth rubber-band damping past threshold
+        const clamped =
+          g.dx <= SWIPE_TRIGGER_PX
+            ? g.dx
+            : SWIPE_TRIGGER_PX + (g.dx - SWIPE_TRIGGER_PX) * 0.35;
+        const limited = Math.min(SWIPE_MAX_PX, clamped);
+        dragX.setValue(limited);
+
+        if (!triggeredRef.current && g.dx >= SWIPE_TRIGGER_PX) {
+          triggeredRef.current = true;
+          if (Platform.OS !== 'web') {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+          }
+        }
+      },
+      onPanResponderRelease: () => {
+        const shouldReply = triggeredRef.current;
+        triggeredRef.current = false;
+        Animated.spring(dragX, {
+          toValue: 0,
+          speed: 26,
+          bounciness: 3,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }).start();
+        if (shouldReply) {
+          onReplyRef.current();
+        }
+      },
+      onPanResponderTerminate: () => {
+        triggeredRef.current = false;
+        Animated.spring(dragX, {
+          toValue: 0,
+          speed: 26,
+          bounciness: 2,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }).start();
+      },
+    }),
+  ).current;
+
+  return (
+    <View style={styles.swipeOuter}>
+      {/* Left WhatsApp-style Reply Indicator Revealed on Right Slide */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.swipeReplyBadge,
+          {
+            backgroundColor: surfaceMuted,
+            opacity: dragX.interpolate({
+              inputRange: [6, 24, SWIPE_TRIGGER_PX],
+              outputRange: [0, 0.75, 1],
+              extrapolate: 'clamp',
+            }),
+            transform: [
+              {
+                scale: dragX.interpolate({
+                  inputRange: [0, SWIPE_TRIGGER_PX],
+                  outputRange: [0.65, 1.06],
+                  extrapolate: 'clamp',
+                }),
+              },
+              {
+                translateX: dragX.interpolate({
+                  inputRange: [0, SWIPE_MAX_PX],
+                  outputRange: [-12, 8],
+                  extrapolate: 'clamp',
+                }),
+              },
+            ],
+          },
+        ]}
+      >
+        <Feather name="corner-up-left" size={16} color={accentColor} />
+      </Animated.View>
+
+      <Animated.View
+        {...panResponder.panHandlers}
+        style={[
+          styles.swipeRowContent,
+          mine ? styles.swipeRowRight : styles.swipeRowLeft,
+          { transform: [{ translateX: dragX }] },
+        ]}
+      >
+        {mine && isDesktopWeb ? (
+          <Pressable
+            onPress={onTriggerReply}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={replyLabel}
+            style={[styles.desktopReplyBtn, { backgroundColor: surfaceMuted, opacity: 0.78 }]}
+          >
+            <Feather name="corner-up-left" size={14} color={accentColor} />
+          </Pressable>
+        ) : null}
+
+        {children}
+
+        {!mine && isDesktopWeb ? (
+          <Pressable
+            onPress={onTriggerReply}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={replyLabel}
+            style={[styles.desktopReplyBtn, { backgroundColor: surfaceMuted, opacity: 0.78 }]}
+          >
+            <Feather name="corner-up-left" size={14} color={accentColor} />
+          </Pressable>
+        ) : null}
+      </Animated.View>
+    </View>
+  );
+}
 
 function ChatBubbleEntry({
   animate,
@@ -43,21 +199,19 @@ function ChatBubbleEntry({
   style?: object;
 }) {
   const reduced = useReducedMotion();
-  const anim = useRef(new Animated.Value(animate ? 0 : 1)).current;
+  // Capture mount-time animate flag and ALWAYS return <Animated.View> so React never unmounts/flickers the bubble!
+  const shouldAnimate = useRef(animate).current;
+  const anim = useRef(new Animated.Value(shouldAnimate ? 0 : 1)).current;
 
   useEffect(() => {
-    if (!animate) return;
+    if (!shouldAnimate) return;
     Animated.timing(anim, {
       toValue: 1,
-      duration: reduced ? MOTION.duration.reducedFade : 210,
+      duration: reduced ? MOTION.duration.reducedFade : 200,
       easing: MOTION.easing.easeOut,
       useNativeDriver: USE_NATIVE_DRIVER,
     }).start();
-  }, [animate, reduced, anim]);
-
-  if (!animate) {
-    return <View style={style}>{children}</View>;
-  }
+  }, [shouldAnimate, reduced, anim]);
 
   return (
     <Animated.View
@@ -65,22 +219,17 @@ function ChatBubbleEntry({
         style,
         {
           opacity: anim,
-          transform: reduced
-            ? []
-            : [
-                {
-                  translateY: anim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [10, 0],
-                  }),
-                },
-                {
-                  scale: anim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0.96, 1],
-                  }),
-                },
-              ],
+          transform:
+            !shouldAnimate || reduced
+              ? []
+              : [
+                  {
+                    translateY: anim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [8, 0],
+                    }),
+                  },
+                ],
         },
       ]}
     >
@@ -194,8 +343,44 @@ function WebMediaPreview({
   });
 }
 
+const SENDER_COLORS_LIGHT = ['#1D6FA5', '#BE185D', '#B45309', '#0F766E'] as const;
+const SENDER_COLORS_DARK = ['#60A5FA', '#F472B6', '#FBBF24', '#5EEAD4'] as const;
+// High-contrast pastel variants when rendered inside the user's dark headerBg outgoing bubble
+const SENDER_COLORS_ON_MINE = ['#93C5FD', '#F9A8D4', '#FDE68A', '#99F6E4'] as const;
+
+function getMemberColorIndex(
+  members: Array<{ id: string; name: string }>,
+  memberId?: string,
+  memberName?: string,
+): number {
+  const cleanName = (memberName ?? '').trim().toLowerCase();
+  const idx = members.findIndex(
+    (m) => (memberId && m.id === memberId) || (cleanName && m.name.trim().toLowerCase() === cleanName),
+  );
+  if (idx >= 0) return idx % 4;
+  const seed = cleanName || memberId || 'bacon';
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return hash % 4;
+}
+
+function getMemberAccentColor(
+  members: Array<{ id: string; name: string }>,
+  opts: { memberId?: string; memberName?: string; isDark: boolean; onMineBubble?: boolean },
+): string {
+  const slot = getMemberColorIndex(members, opts.memberId, opts.memberName);
+  if (opts.onMineBubble) return SENDER_COLORS_ON_MINE[slot];
+  return (opts.isDark ? SENDER_COLORS_DARK : SENDER_COLORS_LIGHT)[slot];
+}
+
 export default function ChatTab() {
-  const { theme, fs } = useTheme();
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= 960;
+  const isDesktopWeb = Platform.OS === 'web' && width >= 768;
+
+  const { theme, isDark, fs } = useTheme();
   const { t, lang } = useT();
   const c = theme.colors;
 
@@ -204,6 +389,7 @@ export default function ChatTab() {
   const recipes = useHouseStore((s) => s.recipes);
   const messages = useHouseStore((s) => s.messages);
   const syncStatus = useHouseStore((s) => s.syncStatus);
+  const hasHydratedRemote = useHouseStore((s) => s.hasHydratedRemote);
   const webrtcStatus = useHouseStore((s) => s.webrtcStatus);
   const activeCall = useHouseStore((s) => s.activeCall);
   const localMediaStream = useHouseStore((s) => s.localMediaStream);
@@ -219,10 +405,17 @@ export default function ChatTab() {
   useFocusEffect(
     useCallback(() => {
       void syncRemoteData();
+      // Gentle fallback sync while Chat is open in case a mobile/incognito socket drops silently
+      const pollId = setInterval(() => {
+        void syncRemoteData();
+      }, 10000);
+      return () => clearInterval(pollId);
     }, [syncRemoteData]),
   );
 
   const [draft, setDraft] = useState('');
+  const [replyingTo, setReplyingTo] = useState<ChatReplyRef | null>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const isNearBottomRef = useRef(true);
   const didInitialScrollRef = useRef(false);
@@ -258,12 +451,46 @@ export default function ChatTab() {
   const statusLabel =
     webrtcStatus.mode === 'local-preview' ? t.chat.statusLocal : t.chat.statusReady;
 
+  const beginReply = useCallback(
+    (msg: ChatMessage, isRecipeDeleted: boolean) => {
+      const previewBody =
+        msg.kind === 'recipe_card'
+          ? isRecipeDeleted
+            ? t.chat.recipeDeleted
+            : `🍳 ${msg.body}`
+          : msg.body;
+      setReplyingTo({
+        id: msg.id,
+        senderName: msg.senderName,
+        body: previewBody,
+      });
+      setTimeout(() => inputRef.current?.focus(), 60);
+    },
+    [t.chat.recipeDeleted],
+  );
+
+  const jumpToMessage = useCallback(
+    (targetId: string) => {
+      if (!targetId) return;
+      const idx = messages.findIndex((m) => m.id === targetId);
+      if (idx >= 0) {
+        try {
+          listRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.5 });
+        } catch {
+          // Ignore if target item height hasn't been measured yet
+        }
+      }
+    },
+    [messages],
+  );
+
   const handleSend = (text?: string) => {
     const val = (text ?? draft).trim();
     if (!val) return;
     isNearBottomRef.current = true;
-    sendChatMessage(val, 'text');
+    sendChatMessage(val, 'text', undefined, replyingTo ?? undefined);
     if (!text) setDraft('');
+    setReplyingTo(null);
     setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
   };
 
@@ -271,122 +498,317 @@ export default function ChatTab() {
     ({ item: msg }: { item: ChatMessage }) => {
       const mine = msg.senderMemberId === activeMemberId;
       const isNew = !initialSeenSnapshot.has(msg.id);
+      const isRecipeCard = msg.kind === 'recipe_card';
       const sharedRecipe =
-        msg.kind === 'recipe_card' && msg.recipeId
+        isRecipeCard && msg.recipeId
           ? recipes.find((r) => r.id === msg.recipeId)
           : undefined;
-      const previewRecipe = sharedRecipe ?? {
-        title: msg.body,
-        photoUrl: '',
-        ingredients: [],
-      };
+      const isRecipeDeleted = isRecipeCard && !sharedRecipe && hasHydratedRemote;
+      const incomingBubbleBg = isDesktop ? c.surfaceMuted : c.surface;
+      const incomingQuoteBg = isDesktop ? c.surface : c.surfaceMuted;
+      const senderAccent = getMemberAccentColor(members, {
+        memberId: msg.senderMemberId,
+        memberName: msg.senderName,
+        isDark,
+      });
+      const quoteAccent = msg.replyTo
+        ? getMemberAccentColor(members, {
+            memberName: msg.replyTo.senderName,
+            isDark,
+            onMineBubble: mine,
+          })
+        : '#FDE68A';
+      const inlineTimeColor = mine ? 'rgba(255,255,255,0.72)' : c.inkMuted;
 
       return (
-        <ChatBubbleEntry
-          animate={isNew}
-          style={[styles.msgRow, mine ? styles.msgRight : styles.msgLeft]}
+        <SwipeableMessageRow
+          mine={mine}
+          onTriggerReply={() => beginReply(msg, isRecipeDeleted)}
+          replyLabel={t.chat.replyBtnA11y}
+          accentColor={c.wordmarkAccent}
+          surfaceMuted={c.surfaceMuted}
+          isDesktopWeb={isDesktopWeb}
         >
-          {!mine ? (
-            <Text style={[styles.senderLabel, { color: c.inkMuted, fontSize: fs(12) }]}>
-              {msg.senderName}
-            </Text>
-          ) : null}
-
-          {msg.kind === 'recipe_card' && msg.recipeId ? (
-            <PressScale
-              scaleTo={0.98}
-              onPress={() => router.push(`/recipe/${msg.recipeId}`)}
-              style={[
-                styles.recipeEmbedCard,
-                mine ? styles.bubbleMine : styles.bubbleOther,
-                { backgroundColor: mine ? c.headerBg : c.surface },
-              ]}
-            >
-              <View
-                style={[styles.recipeEmbedMediaWrap, { backgroundColor: c.surfaceMuted }]}
-              >
-                <RecipeArt
-                  recipe={previewRecipe}
-                  style={styles.recipeEmbedMedia}
-                  variant="thumb"
-                />
-              </View>
-
-              <View style={styles.recipeEmbedBody}>
-                <Text
-                  numberOfLines={2}
+          <ChatBubbleEntry
+            animate={isNew}
+            style={[styles.msgRow, mine ? styles.msgRight : styles.msgLeft]}
+          >
+            {isRecipeCard ? (
+              isRecipeDeleted ? (
+                /* Deleted Recipe Tombstone Card (non-clickable, zero broken navigation) */
+                <View
                   style={[
-                    styles.recipeBubbleTitle,
-                    { color: mine ? '#FFFFFF' : c.ink, fontSize: fs(15) },
+                    styles.deletedRecipeCard,
+                    mine ? styles.bubbleMine : styles.bubbleOther,
+                    {
+                      backgroundColor: mine ? c.surfaceMuted : incomingBubbleBg,
+                      borderColor: c.border,
+                    },
                   ]}
                 >
-                  {sharedRecipe?.title ?? msg.body}
-                </Text>
+                  {!mine ? (
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.senderInCard,
+                        { color: senderAccent, fontSize: fs(12.5) },
+                      ]}
+                    >
+                      {msg.senderName}
+                    </Text>
+                  ) : null}
+                  <View style={styles.deletedRecipeRow}>
+                    <View style={[styles.deletedIconCircle, { backgroundColor: c.ground }]}>
+                      <Feather name="slash" size={16} color={c.inkMuted} />
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text
+                        style={[styles.deletedTitle, { color: c.inkMuted, fontSize: fs(14) }]}
+                        numberOfLines={1}
+                      >
+                        {t.chat.recipeDeleted}
+                      </Text>
+                      {msg.body ? (
+                        <Text
+                          style={[styles.deletedSub, { color: c.inkMuted, fontSize: fs(12) }]}
+                          numberOfLines={1}
+                        >
+                          {msg.body}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
+                  <Text
+                    style={[
+                      styles.cardTimeRight,
+                      { color: c.inkMuted, fontSize: fs(10.5) },
+                    ]}
+                  >
+                    {msg.createdAt}
+                  </Text>
+                </View>
+              ) : (
+                <PressScale
+                  scaleTo={0.98}
+                  onPress={() => {
+                    if (msg.recipeId) router.push(`/recipe/${msg.recipeId}`);
+                  }}
+                  style={[
+                    styles.recipeEmbedCard,
+                    mine ? styles.bubbleMine : styles.bubbleOther,
+                    {
+                      backgroundColor: mine ? c.headerBg : incomingBubbleBg,
+                      borderColor: mine ? 'transparent' : c.border,
+                      borderWidth: mine ? 0 : 1,
+                    },
+                  ]}
+                >
+                  {!mine ? (
+                    <View style={styles.recipeEmbedSenderHeader}>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.senderInCard,
+                          { color: senderAccent, fontSize: fs(12.5) },
+                        ]}
+                      >
+                        {msg.senderName}
+                      </Text>
+                    </View>
+                  ) : null}
+                  <View
+                    style={[styles.recipeEmbedMediaWrap, { backgroundColor: c.surfaceMuted }]}
+                  >
+                    <RecipeArt
+                      recipe={
+                        sharedRecipe ?? {
+                          title: msg.body,
+                          photoUrl: '',
+                          ingredients: [],
+                        }
+                      }
+                      style={styles.recipeEmbedMedia}
+                      variant="thumb"
+                    />
+                  </View>
 
-                {sharedRecipe ? (
+                  <View style={styles.recipeEmbedBody}>
+                    <Text
+                      numberOfLines={2}
+                      style={[
+                        styles.recipeBubbleTitle,
+                        { color: mine ? '#FFFFFF' : c.ink, fontSize: fs(15) },
+                      ]}
+                    >
+                      {sharedRecipe?.title ?? msg.body}
+                    </Text>
+
+                    {sharedRecipe ? (
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.recipeEmbedMeta,
+                          { color: mine ? c.headerSub : c.inkMuted, fontSize: fs(12) },
+                        ]}
+                      >
+                        {lang === 'en'
+                          ? `${sharedRecipe.ingredients.length} ingredients • ${sharedRecipe.steps.length} steps`
+                          : `${sharedRecipe.ingredients.length} bahan • ${sharedRecipe.steps.length} langkah`}
+                      </Text>
+                    ) : null}
+
+                    <View
+                      style={[
+                        styles.recipeEmbedCta,
+                        {
+                          backgroundColor: mine ? 'rgba(255,255,255,0.16)' : incomingQuoteBg,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.recipeEmbedCtaText,
+                          { color: mine ? '#FFFFFF' : c.wordmarkAccent, fontSize: fs(13) },
+                        ]}
+                      >
+                        {t.chat.recipeCardTap.replace(/\s*→$/, '')}
+                      </Text>
+                      <Feather
+                        name="arrow-right"
+                        size={14}
+                        color={mine ? '#FFFFFF' : c.wordmarkAccent}
+                      />
+                    </View>
+
+                    <Text
+                      style={[
+                        styles.cardTimeRight,
+                        { color: inlineTimeColor, fontSize: fs(10.5) },
+                      ]}
+                    >
+                      {msg.createdAt}
+                    </Text>
+                  </View>
+                </PressScale>
+              )
+            ) : (
+              <View
+                style={[
+                  styles.bubble,
+                  msg.replyTo ? styles.bubbleWithQuote : undefined,
+                  mine ? styles.bubbleMine : styles.bubbleOther,
+                  {
+                    backgroundColor: mine ? c.headerBg : incomingBubbleBg,
+                    borderColor: mine ? 'transparent' : c.border,
+                    borderWidth: mine ? 0 : 1,
+                  },
+                ]}
+              >
+                {!mine ? (
                   <Text
                     numberOfLines={1}
                     style={[
-                      styles.recipeEmbedMeta,
-                      { color: mine ? c.headerSub : c.inkMuted, fontSize: fs(12) },
+                      styles.senderInBubble,
+                      msg.replyTo ? styles.senderInQuoteBubble : undefined,
+                      { color: senderAccent, fontSize: fs(12.5) },
                     ]}
                   >
-                    {lang === 'en'
-                      ? `${sharedRecipe.ingredients.length} ingredients • ${sharedRecipe.steps.length} steps`
-                      : `${sharedRecipe.ingredients.length} bahan • ${sharedRecipe.steps.length} langkah`}
+                    {msg.senderName}
                   </Text>
+                ) : null}
+
+                {msg.replyTo ? (
+                  <Pressable
+                    onPress={() => jumpToMessage(msg.replyTo!.id)}
+                    style={[
+                      styles.quoteBox,
+                      {
+                        backgroundColor: mine ? 'rgba(0,0,0,0.22)' : incomingQuoteBg,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.quoteAccentBar,
+                        { backgroundColor: quoteAccent },
+                      ]}
+                    />
+                    <View style={styles.quoteContent}>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.quoteSender,
+                          {
+                            color: quoteAccent,
+                            fontSize: fs(11.5),
+                          },
+                        ]}
+                      >
+                        {msg.replyTo.senderName}
+                      </Text>
+                      <Text
+                        numberOfLines={2}
+                        style={[
+                          styles.quoteBody,
+                          {
+                            color: mine ? 'rgba(255,255,255,0.88)' : c.inkMuted,
+                            fontSize: fs(12),
+                          },
+                        ]}
+                      >
+                        {msg.replyTo.body}
+                      </Text>
+                    </View>
+                  </Pressable>
                 ) : null}
 
                 <View
                   style={[
-                    styles.recipeEmbedCta,
-                    {
-                      backgroundColor: mine ? 'rgba(255,255,255,0.16)' : c.surfaceMuted,
-                    },
+                    styles.bubbleBodyRow,
+                    msg.replyTo ? styles.bubbleBodyRowWithQuote : undefined,
                   ]}
                 >
                   <Text
                     style={[
-                      styles.recipeEmbedCtaText,
-                      { color: mine ? '#FFFFFF' : c.wordmarkAccent, fontSize: fs(13) },
+                      styles.bubbleText,
+                      { color: mine ? '#FFFFFF' : c.ink, fontSize: fs(15) },
                     ]}
                   >
-                    {t.chat.recipeCardTap.replace(/\s*→$/, '')}
+                    {msg.body}
                   </Text>
-                  <Feather
-                    name="arrow-right"
-                    size={14}
-                    color={mine ? '#FFFFFF' : c.wordmarkAccent}
-                  />
+                  <Text
+                    style={[
+                      styles.inlineTimeLabel,
+                      { color: inlineTimeColor, fontSize: fs(10.5) },
+                    ]}
+                  >
+                    {msg.createdAt}
+                  </Text>
                 </View>
               </View>
-            </PressScale>
-          ) : (
-            <View
-              style={[
-                styles.bubble,
-                mine ? styles.bubbleMine : styles.bubbleOther,
-                { backgroundColor: mine ? c.headerBg : c.surface },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.bubbleText,
-                  { color: mine ? '#FFFFFF' : c.ink, fontSize: fs(15) },
-                ]}
-              >
-                {msg.body}
-              </Text>
-            </View>
-          )}
-
-          <Text style={[styles.timeLabel, { color: c.inkMuted, fontSize: fs(11) }]}>
-            {msg.createdAt}
-          </Text>
-        </ChatBubbleEntry>
+            )}
+          </ChatBubbleEntry>
+        </SwipeableMessageRow>
       );
     },
-    [activeMemberId, c, fs, initialSeenSnapshot, lang, recipes, t.chat.recipeCardTap],
+    [
+      activeMemberId,
+      beginReply,
+      c,
+      fs,
+      hasHydratedRemote,
+      initialSeenSnapshot,
+      isDark,
+      isDesktop,
+      isDesktopWeb,
+      jumpToMessage,
+      lang,
+      members,
+      recipes,
+      t.chat.recipeCardTap,
+      t.chat.recipeDeleted,
+      t.chat.replyBtnA11y,
+    ],
   );
 
   const isInitialLoading = syncStatus === 'syncing' && messages.length === 0;
@@ -400,9 +822,24 @@ export default function ChatTab() {
         }
       }}
     >
-      <View style={styles.wrapper}>
+      <View
+        style={[
+          styles.wrapper,
+          isDesktop
+            ? [
+                styles.desktopWrapper,
+                { backgroundColor: c.surface, borderColor: c.border },
+              ]
+            : undefined,
+        ]}
+      >
         {/* Clean Friendly Presence Pill + Circular Call Buttons */}
-        <View style={[styles.statusBar, { backgroundColor: c.surface }]}>
+        <View
+          style={[
+            styles.statusBar,
+            { backgroundColor: isDesktop ? c.ground : c.surface },
+          ]}
+        >
           <View style={styles.avatarRow}>
             {onlineMembers.map((m, idx) => (
               <View
@@ -411,7 +848,7 @@ export default function ChatTab() {
                   styles.memberBadge,
                   {
                     backgroundColor: m.color,
-                    borderColor: c.surface,
+                    borderColor: isDesktop ? c.ground : c.surface,
                     marginLeft: idx === 0 ? 0 : -8,
                   },
                 ]}
@@ -473,6 +910,7 @@ export default function ChatTab() {
           onScroll={handleScroll}
           scrollEventThrottle={48}
           keyboardShouldPersistTaps="handled"
+          onScrollToIndexFailed={() => {}}
           onContentSizeChange={() => {
             if (!didInitialScrollRef.current && messages.length > 0) {
               didInitialScrollRef.current = true;
@@ -483,7 +921,7 @@ export default function ChatTab() {
           }}
           ListEmptyComponent={
             isInitialLoading ? (
-              <View style={[styles.emptyBox, { backgroundColor: c.surface }]}>
+              <View style={[styles.emptyBox, { backgroundColor: isDesktop ? c.ground : c.surface }]}>
                 <ActivityIndicator size="small" color={c.wordmarkAccent} />
                 <Text style={[styles.emptySub, { color: c.inkMuted, fontSize: fs(13) }]}>
                   {lang === 'en' ? 'Loading family chat...' : 'Memuat obrolan keluarga...'}
@@ -491,7 +929,7 @@ export default function ChatTab() {
               </View>
             ) : (
               <FadeSlideIn>
-                <View style={[styles.emptyBox, { backgroundColor: c.surface }]}>
+                <View style={[styles.emptyBox, { backgroundColor: isDesktop ? c.ground : c.surface }]}>
                   <Feather name="message-circle" size={28} color={c.inkMuted} />
                   <Text style={[styles.emptyTitle, { color: c.ink, fontSize: fs(16) }]}>
                     {lang === 'en' ? 'No messages yet' : 'Belum ada obrolan nih'}
@@ -507,29 +945,83 @@ export default function ChatTab() {
           }
         />
 
-        {/* Modern Pill Composer */}
-        <View style={[styles.composer, { backgroundColor: c.surface }]}>
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            onSubmitEditing={() => handleSend()}
-            placeholder={t.chat.inputPlaceholder}
-            placeholderTextColor={c.inkMuted}
+        {/* Composer Dock + Optional WhatsApp-Style Active Reply Banner */}
+        <View style={styles.composerWrap}>
+          {replyingTo ? (
+            <FadeSlideIn distance={6} duration={160}>
+              <View
+                style={[
+                  styles.replyPreviewBar,
+                  {
+                    backgroundColor: isDesktop ? c.ground : c.surface,
+                    borderColor: c.border,
+                    borderLeftColor: c.wordmarkAccent,
+                  },
+                ]}
+              >
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text
+                    style={[
+                      styles.replyPreviewAuthor,
+                      { color: c.wordmarkAccent, fontSize: fs(12) },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {fmt(t.chat.replyingTo, { name: replyingTo.senderName })}
+                  </Text>
+                  <Text
+                    style={[styles.replyPreviewText, { color: c.inkMuted, fontSize: fs(13) }]}
+                    numberOfLines={1}
+                  >
+                    {replyingTo.body}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => setReplyingTo(null)}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel reply"
+                  style={[styles.replyCancelBtn, { backgroundColor: c.surfaceMuted }]}
+                >
+                  <Feather name="x" size={14} color={c.inkMuted} />
+                </Pressable>
+              </View>
+            </FadeSlideIn>
+          ) : null}
+
+          <View
             style={[
-              styles.input,
+              styles.composer,
               {
-                color: c.ink,
-                fontSize: Platform.OS === 'web' ? Math.max(fs(15), 16) : fs(15),
+                backgroundColor: isDesktop ? c.ground : c.surface,
+                borderColor: isDesktop ? c.border : 'transparent',
+                borderWidth: isDesktop ? 1 : 0,
               },
             ]}
-          />
-          <PressScale
-            scaleTo={0.91}
-            onPress={() => handleSend()}
-            style={[styles.sendBtn, { backgroundColor: c.primary }]}
           >
-            <Feather name="send" size={17} color={c.primaryText} />
-          </PressScale>
+            <TextInput
+              ref={inputRef}
+              value={draft}
+              onChangeText={setDraft}
+              onSubmitEditing={() => handleSend()}
+              placeholder={t.chat.inputPlaceholder}
+              placeholderTextColor={c.inkMuted}
+              style={[
+                styles.input,
+                {
+                  color: c.ink,
+                  fontSize: Platform.OS === 'web' ? Math.max(fs(15), 16) : fs(15),
+                },
+              ]}
+            />
+            <PressScale
+              scaleTo={0.91}
+              onPress={() => handleSend()}
+              style={[styles.sendBtn, { backgroundColor: c.primary }]}
+            >
+              <Feather name="send" size={17} color={c.primaryText} />
+            </PressScale>
+          </View>
         </View>
       </View>
 
@@ -664,12 +1156,19 @@ const styles = StyleSheet.create({
   wrapper: {
     flex: 1,
     width: '100%',
-    maxWidth: 720,
+    maxWidth: 760,
     alignSelf: 'center',
     paddingHorizontal: 14,
     paddingTop: 8,
     paddingBottom: 12,
     gap: 10,
+  },
+  desktopWrapper: {
+    maxWidth: 960,
+    marginVertical: 20,
+    padding: 18,
+    borderRadius: 24,
+    borderWidth: 1,
   },
   statusBar: {
     borderRadius: 999,
@@ -746,51 +1245,184 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 20,
   },
+  swipeOuter: {
+    width: '100%',
+    position: 'relative',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  swipeReplyBadge: {
+    position: 'absolute',
+    left: 2,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swipeRowContent: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  swipeRowLeft: {
+    justifyContent: 'flex-start',
+  },
+  swipeRowRight: {
+    justifyContent: 'flex-end',
+  },
+  desktopReplyBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   msgRow: {
     maxWidth: '82%',
     gap: 4,
-    marginBottom: 12,
   },
   msgLeft: {
-    alignSelf: 'flex-start',
+    alignItems: 'flex-start',
   },
   msgRight: {
-    alignSelf: 'flex-end',
     alignItems: 'flex-end',
   },
-  senderLabel: {
-    fontFamily: fonts.bold,
-    marginLeft: 6,
+  senderInBubble: {
+    fontFamily: fonts.extrabold,
+    lineHeight: 16,
+    marginBottom: 1,
+  },
+  senderInQuoteBubble: {
+    paddingHorizontal: 6,
+    paddingTop: 2,
+    marginBottom: 2,
+  },
+  senderInCard: {
+    fontFamily: fonts.extrabold,
+    lineHeight: 16,
   },
   bubble: {
-    borderRadius: 20,
-    paddingHorizontal: 15,
-    paddingVertical: 11,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 7,
+    gap: 2,
     shadowColor: '#0E241E',
     shadowOpacity: 0.04,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
     elevation: 1,
   },
+  bubbleWithQuote: {
+    minWidth: 172,
+    paddingTop: 5,
+    paddingBottom: 6,
+    paddingHorizontal: 5,
+    gap: 3,
+  },
   bubbleMine: {
-    borderBottomRightRadius: 6,
+    borderBottomRightRadius: 5,
   },
   bubbleOther: {
-    borderBottomLeftRadius: 6,
+    borderTopLeftRadius: 5,
+  },
+  quoteBox: {
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    borderRadius: 11,
+    overflow: 'hidden',
+  },
+  quoteAccentBar: {
+    width: 3.5,
+  },
+  quoteContent: {
+    flex: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    gap: 0,
+  },
+  quoteSender: {
+    fontFamily: fonts.extrabold,
+    lineHeight: 15,
+  },
+  quoteBody: {
+    fontFamily: fonts.semibold,
+    lineHeight: 16,
+  },
+  bubbleBodyRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-end',
+    justifyContent: 'flex-end',
+    columnGap: 8,
+    rowGap: 1,
+  },
+  bubbleBodyRowWithQuote: {
+    paddingHorizontal: 6,
+    paddingTop: 1,
   },
   bubbleText: {
     fontFamily: fonts.semibold,
-    lineHeight: 22,
+    lineHeight: 20,
+    flexShrink: 1,
+  },
+  inlineTimeLabel: {
+    fontFamily: fonts.bold,
+    marginLeft: 'auto',
+    lineHeight: 15,
+    paddingBottom: 1,
+  },
+  cardTimeRight: {
+    fontFamily: fonts.bold,
+    alignSelf: 'flex-end',
+    lineHeight: 14,
+  },
+  deletedRecipeCard: {
+    width: 248,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingTop: 9,
+    paddingBottom: 8,
+    gap: 6,
+  },
+  deletedRecipeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  deletedIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deletedTitle: {
+    fontFamily: fonts.extrabold,
+    fontStyle: 'italic',
+  },
+  deletedSub: {
+    fontFamily: fonts.semibold,
+    textDecorationLine: 'line-through',
+    opacity: 0.72,
   },
   recipeEmbedCard: {
     width: 262,
-    borderRadius: 20,
+    borderRadius: 18,
     overflow: 'hidden',
     shadowColor: '#0E241E',
     shadowOpacity: 0.1,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 4 },
     elevation: 3,
+  },
+  recipeEmbedSenderHeader: {
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 6,
   },
   recipeEmbedMediaWrap: {
     width: '100%',
@@ -827,6 +1459,32 @@ const styles = StyleSheet.create({
   timeLabel: {
     fontFamily: fonts.semibold,
     marginHorizontal: 6,
+  },
+  composerWrap: {
+    gap: 7,
+  },
+  replyPreviewBar: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderLeftWidth: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  replyPreviewAuthor: {
+    fontFamily: fonts.extrabold,
+  },
+  replyPreviewText: {
+    fontFamily: fonts.semibold,
+  },
+  replyCancelBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   composer: {
     borderRadius: 999,

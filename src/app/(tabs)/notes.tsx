@@ -10,6 +10,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { FadeSlideIn, PressScale } from '@/components/Motion';
@@ -17,8 +18,13 @@ import { useT } from '@/i18n';
 import { useHouseStore } from '@/store/useHouseStore';
 import { useTheme } from '@/theme/ThemeProvider';
 import { fonts } from '@/theme/themes';
+import type { FamilyNote } from '@/types/models';
 
 export default function NotesTab() {
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= 960;
+  const gridCols = width >= 1340 ? 3 : width >= 900 ? 2 : 1;
+
   const { theme, fs } = useTheme();
   const { t, lang } = useT();
   const notes = useHouseStore((s) => s.notes);
@@ -49,12 +55,112 @@ export default function NotesTab() {
       .sort((a, b) => Number(b.pinned) - Number(a.pinned));
   }, [notes, query]);
 
+  const noteRows = useMemo(() => {
+    if (gridCols <= 1) return [];
+    const rows: Array<Array<FamilyNote | null>> = [];
+    for (let i = 0; i < sorted.length; i += gridCols) {
+      const row: Array<FamilyNote | null> = sorted.slice(i, i + gridCols);
+      while (row.length < gridCols) row.push(null);
+      rows.push(row);
+    }
+    return rows;
+  }, [sorted, gridCols]);
+
   const isInitialLoading = syncStatus === 'syncing' && notes.length === 0 && !refreshing;
+
+  const renderNoteCard = (note: FamilyNote) => (
+    <PressScale
+      key={note.id}
+      scaleTo={0.985}
+      outerStyle={gridCols > 1 ? { flex: 1 } : undefined}
+      onPress={() => router.push(`/note/${note.id}`)}
+      style={[
+        styles.noteCard,
+        {
+          backgroundColor: c.surface,
+          borderColor: c.border,
+          borderWidth: isDesktop ? 1 : 0,
+        },
+      ]}
+    >
+      {note.pinned ? (
+        <View style={[styles.pinStrip, { backgroundColor: c.wordmarkAccent }]} />
+      ) : null}
+      <View style={styles.noteInner}>
+        <View style={styles.noteHeader}>
+          <Text
+            style={[styles.noteTitle, { color: c.ink, fontSize: fs(17) }]}
+            numberOfLines={2}
+          >
+            {note.title}
+          </Text>
+          <PressScale
+            scaleTo={0.86}
+            onPress={() => togglePinNote(note.id)}
+            hitSlop={10}
+            style={[
+              styles.pinBtn,
+              { backgroundColor: note.pinned ? c.readySoft : c.ground },
+            ]}
+          >
+            <Feather
+              name="bookmark"
+              size={15}
+              color={note.pinned ? c.ready : c.inkMuted}
+            />
+          </PressScale>
+        </View>
+
+        <View style={styles.blocksWrap}>
+          {note.blocks.slice(0, 5).map((block) => (
+            <View key={block.id} style={styles.blockRow}>
+              {block.type === 'li' ? (
+                <Text
+                  style={[
+                    styles.bullet,
+                    { color: c.wordmarkAccent, fontSize: fs(15) },
+                  ]}
+                >
+                  •
+                </Text>
+              ) : null}
+              <Text
+                style={[
+                  styles.blockText,
+                  {
+                    color: c.ink,
+                    fontSize: block.type === 'h' ? fs(16) : fs(14.5),
+                    fontFamily:
+                      block.type === 'h' || block.bold
+                        ? fonts.extrabold
+                        : fonts.semibold,
+                    fontStyle: block.italic ? 'italic' : 'normal',
+                    backgroundColor: block.highlight ? c.highlight : 'transparent',
+                    paddingHorizontal: block.highlight ? 5 : 0,
+                    borderRadius: block.highlight ? 5 : 0,
+                  },
+                ]}
+              >
+                {block.text}
+              </Text>
+            </View>
+          ))}
+        </View>
+
+        <Text style={[styles.noteFooter, { color: c.inkMuted, fontSize: fs(12) }]}>
+          {note.authorName} • {note.updatedAt}
+        </Text>
+      </View>
+    </PressScale>
+  );
 
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: c.ground }}
-      contentContainerStyle={styles.scrollContent}
+      contentContainerStyle={[
+        styles.scrollContent,
+        isDesktop ? styles.scrollContentDesktop : undefined,
+      ]}
       keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
@@ -65,9 +171,27 @@ export default function NotesTab() {
         />
       }
     >
-      <View style={styles.container}>
+      <View style={[styles.container, isDesktop ? styles.containerDesktop : undefined]}>
+        {isDesktop ? (
+          <View style={{ gap: 2 }}>
+            <Text style={[styles.desktopPageTitle, { color: c.ink, fontSize: fs(26) }]}>
+              {lang === 'en' ? 'Family Notes' : 'Catatan Rumah'}
+            </Text>
+            <Text style={[styles.desktopPageSub, { color: c.inkMuted, fontSize: fs(13.5) }]}>
+              {lang === 'en'
+                ? 'Grocery lists, reminders, and shared house notes'
+                : 'Daftar belanja, pesan rumah, dan catatan penting keluarga'}
+            </Text>
+          </View>
+        ) : null}
+
         <View style={styles.topRow}>
-          <View style={[styles.searchBox, { backgroundColor: c.surface }]}>
+          <View
+            style={[
+              styles.searchBox,
+              { backgroundColor: c.surface, borderColor: c.border, borderWidth: isDesktop ? 1 : 0 },
+            ]}
+          >
             <Feather name="search" size={17} color={c.inkMuted} />
             <TextInput
               value={query}
@@ -120,84 +244,25 @@ export default function NotesTab() {
               </Text>
             </View>
           </FadeSlideIn>
+        ) : gridCols > 1 ? (
+          <View style={styles.desktopGrid}>
+            {noteRows.map((row, rIdx) => (
+              <View key={`nrow-${rIdx}`} style={styles.desktopGridRow}>
+                {row.map((note, cIdx) =>
+                  note ? (
+                    renderNoteCard(note)
+                  ) : (
+                    <View key={`nempty-${rIdx}-${cIdx}`} style={{ flex: 1 }} />
+                  ),
+                )}
+              </View>
+            ))}
+          </View>
         ) : (
           <View style={styles.listGap}>
             {sorted.map((note, idx) => (
               <FadeSlideIn key={note.id} delay={Math.min(idx * 35, 140)} distance={8}>
-                <PressScale
-                  scaleTo={0.985}
-                  onPress={() => router.push(`/note/${note.id}`)}
-                  style={[styles.noteCard, { backgroundColor: c.surface }]}
-                >
-                  {note.pinned ? (
-                    <View style={[styles.pinStrip, { backgroundColor: c.wordmarkAccent }]} />
-                  ) : null}
-                  <View style={styles.noteInner}>
-                    <View style={styles.noteHeader}>
-                      <Text
-                        style={[styles.noteTitle, { color: c.ink, fontSize: fs(17) }]}
-                        numberOfLines={2}
-                      >
-                        {note.title}
-                      </Text>
-                      <PressScale
-                        scaleTo={0.86}
-                        onPress={() => togglePinNote(note.id)}
-                        hitSlop={10}
-                        style={[
-                          styles.pinBtn,
-                          { backgroundColor: note.pinned ? c.readySoft : c.ground },
-                        ]}
-                      >
-                        <Feather
-                          name="bookmark"
-                          size={15}
-                          color={note.pinned ? c.ready : c.inkMuted}
-                        />
-                      </PressScale>
-                    </View>
-
-                    <View style={styles.blocksWrap}>
-                      {note.blocks.slice(0, 5).map((block) => (
-                        <View key={block.id} style={styles.blockRow}>
-                          {block.type === 'li' ? (
-                            <Text
-                              style={[
-                                styles.bullet,
-                                { color: c.wordmarkAccent, fontSize: fs(15) },
-                              ]}
-                            >
-                              •
-                            </Text>
-                          ) : null}
-                          <Text
-                            style={[
-                              styles.blockText,
-                              {
-                                color: c.ink,
-                                fontSize: block.type === 'h' ? fs(16) : fs(14.5),
-                                fontFamily:
-                                  block.type === 'h' || block.bold
-                                    ? fonts.extrabold
-                                    : fonts.semibold,
-                                fontStyle: block.italic ? 'italic' : 'normal',
-                                backgroundColor: block.highlight ? c.highlight : 'transparent',
-                                paddingHorizontal: block.highlight ? 5 : 0,
-                                borderRadius: block.highlight ? 5 : 0,
-                              },
-                            ]}
-                          >
-                            {block.text}
-                          </Text>
-                        </View>
-                      ))}
-                    </View>
-
-                    <Text style={[styles.noteFooter, { color: c.inkMuted, fontSize: fs(12) }]}>
-                      {note.authorName} • {note.updatedAt}
-                    </Text>
-                  </View>
-                </PressScale>
+                {renderNoteCard(note)}
               </FadeSlideIn>
             ))}
           </View>
@@ -213,11 +278,27 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 112,
   },
+  scrollContentDesktop: {
+    paddingHorizontal: 32,
+    paddingTop: 26,
+    paddingBottom: 48,
+  },
   container: {
     width: '100%',
     maxWidth: 720,
     alignSelf: 'center',
     gap: 14,
+  },
+  containerDesktop: {
+    maxWidth: 1140,
+    gap: 18,
+  },
+  desktopPageTitle: {
+    fontFamily: fonts.extrabold,
+    letterSpacing: -0.4,
+  },
+  desktopPageSub: {
+    fontFamily: fonts.semibold,
   },
   topRow: {
     flexDirection: 'row',
@@ -245,7 +326,7 @@ const styles = StyleSheet.create({
   },
   addBtn: {
     minHeight: 46,
-    paddingHorizontal: 15,
+    paddingHorizontal: 16,
     borderRadius: 999,
     flexDirection: 'row',
     alignItems: 'center',
@@ -254,10 +335,18 @@ const styles = StyleSheet.create({
   addBtnText: {
     fontFamily: fonts.extrabold,
   },
+  desktopGrid: {
+    gap: 14,
+  },
+  desktopGridRow: {
+    flexDirection: 'row',
+    gap: 14,
+  },
   listGap: {
     gap: 12,
   },
   noteCard: {
+    flex: 1,
     borderRadius: 22,
     overflow: 'hidden',
     flexDirection: 'row',
@@ -295,6 +384,7 @@ const styles = StyleSheet.create({
   },
   blocksWrap: {
     gap: 5,
+    flex: 1,
   },
   blockRow: {
     flexDirection: 'row',

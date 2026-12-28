@@ -2,6 +2,21 @@
 
 All notable changes to **BaconHouse** are documented here following `MAJOR.MINOR.PATCH` rules in [VERSIONING.md](./VERSIONING.md).
 
+## [0.2.0] - 2026-12-28
+
+### Added
+- **Quote-to-Reply & WhatsApp-Style Chat Bubbles**: Swipe-right gesture (plus one-click desktop reply button) to quote and reply to any message, reply preview bar above the composer, compact inset quote card with straight accent bar, per-member colored sender names & inline timestamps inside incoming bubbles (matching consistently across both sender labels and quotes), tap-to-scroll to the original message, and dedicated `messages.reply_to` JSONB column (`0003_chat_reply_to.sql`).
+- **Intuitive Recipe Step Reordering & Universal Delete Confirmation Modals**: Redesigned each recipe step card with a dedicated header bar (`Langkah N`), 1-tap `↑`/`↓` animated swap arrows, an unmistakable `≡ Geser` / `≡ Drag` handle powered by native Gesture Handler coordination (preventing scroll/sheet pull-down on mobile), auto-growing ingredient/step textareas, a single-line timer bar with underlined custom input + `5`/`10` presets + clear **Remove / Hapus** pill, full time unit labels (`menit`/`detik`/`minutes`/`seconds`), concise gallery search placeholder (`Cari foto...` / `Search photos...`), and reusable `ConfirmModal` guards across all delete buttons (cover photo, steps, timers, recipes, notes, gallery photos).
+- **Modern Theme-Aware Web Scrollbars**: Replaced harsh default browser scrollbars with subtle, dark/light-aware thin rounded scrollbars across the Web PWA.
+- **Responsive Desktop Web Layout, Roaming Bacon & Center Spotlight Bacon Shop Menu Bar**: Modern 2-column desktop app shell (`>= 960px`) with a dedicated left navigation rail, highlighted **Toko Bacon / Bacon Shop** entry (with live equipped Bacon sprite + Coin balance), symmetrical `2 · 1 · 2` mobile bottom dock placing Bacon Shop in the center gold medallion, live roaming `BaconPetOverlay` on both mobile and desktop web, multi-column visual recipe & note grids, expanded Bento gallery, and framed desktop chat canvas.
+
+### Fixed
+- **Settings iOS Row Alignment Bug**: Replaced NativeWind v4-incompatible `Pressable` function styles with `<PressScale>` / static styles so `Bahasa`, `Tema`, and `Tampilan` rows render horizontally aligned on iOS.
+- **Photo Upload Reliability (Web & Native)**: Fixed `"Gagal membaca file foto."` error by decoding `data:` URIs directly into `Uint8Array` (bypassing CSP `fetch` blocks), reading native files via `expo-file-system` binary bytes, and allowing `data: blob:` in `vercel.json` `connect-src`.
+- **Toast Readability & Semantic Tones**: Fixed invisible white-on-light text in Dark Mode on `ToastBanner` and added distinct high-contrast error vs. success styles in both Light and Dark modes.
+- **Deleted Recipe Chat Embeds & Zero-Flicker Sync**: Chat cards referencing a deleted recipe now cleanly render a non-clickable `"Resep sudah dihapus"` / `"Recipe was deleted"` state without flickering back to artwork during background syncs, plus two-way Phone ↔ Web Realtime chat auth sync (`supabase.realtime.setAuth`).
+- **WebRTC Signaling Glare Fix**: Serialized per-peer SDP/ICE signaling with WebRTC Perfect Negotiation in `src/platform/webrtc.web.ts` to eliminate `Failed to set local answer sdp: Called in wrong state: stable` errors when multiple accounts sign in concurrently.
+
 ## [0.1.0] - 2026-12-28
 
 ### Added

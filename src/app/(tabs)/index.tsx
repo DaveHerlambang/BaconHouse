@@ -10,6 +10,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { FadeSlideIn, PressScale } from '@/components/Motion';
@@ -86,7 +87,13 @@ function recipeMatchesCustomTerm(recipe: Recipe, term: string): boolean {
   );
 }
 
+type GridEntry = { kind: 'recipe'; recipe: Recipe } | { kind: 'add_card' };
+
 export default function RecipesTab() {
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= 960;
+  const gridCols = width >= 1340 ? 3 : width >= 900 ? 2 : 1;
+
   const { theme, fs } = useTheme();
   const { t, lang } = useT();
   const recipes = useHouseStore((s) => s.recipes);
@@ -167,12 +174,31 @@ export default function RecipesTab() {
     });
   }, [recipes, query, hasAnyFridgeFilter, selectedFridge, activeCustomTerms]);
 
+  const desktopGridRows = useMemo(() => {
+    if (gridCols <= 1) return [];
+    const entries: GridEntry[] = filtered.map((recipe) => ({ kind: 'recipe', recipe }));
+    // Keep desktop grid balanced & inviting when household only has a few recipes yet
+    if (!query.trim() && !hasAnyFridgeFilter && entries.length > 0 && entries.length < gridCols * 2) {
+      entries.push({ kind: 'add_card' });
+    }
+    const rows: Array<Array<GridEntry | null>> = [];
+    for (let i = 0; i < entries.length; i += gridCols) {
+      const row: Array<GridEntry | null> = entries.slice(i, i + gridCols);
+      while (row.length < gridCols) row.push(null);
+      rows.push(row);
+    }
+    return rows;
+  }, [filtered, gridCols, query, hasAnyFridgeFilter]);
+
   const isInitialLoading = syncStatus === 'syncing' && recipes.length === 0 && !refreshing;
 
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: c.ground }}
-      contentContainerStyle={styles.scrollContent}
+      contentContainerStyle={[
+        styles.scrollContent,
+        isDesktop ? styles.scrollContentDesktop : undefined,
+      ]}
       keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
@@ -183,10 +209,26 @@ export default function RecipesTab() {
         />
       }
     >
-      <View style={styles.container}>
+      <View style={[styles.container, isDesktop ? styles.containerDesktop : undefined]}>
+        {/* Editorial Desktop Page Title */}
+        {isDesktop ? (
+          <View style={styles.desktopHeaderRow}>
+            <View style={{ gap: 2 }}>
+              <Text style={[styles.desktopPageTitle, { color: c.ink, fontSize: fs(26) }]}>
+                {lang === 'en' ? 'Family Recipes' : 'Resep Keluarga'}
+              </Text>
+              <Text style={[styles.desktopPageSub, { color: c.inkMuted, fontSize: fs(13.5) }]}>
+                {lang === 'en'
+                  ? `${recipes.length} saved home dishes — pick what to cook today`
+                  : `${recipes.length} resep rumahan tersimpan — pilih mau masak apa hari ini`}
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
         {/* Modern Pill Search + Compact Add CTA */}
         <View style={styles.topRow}>
-          <View style={[styles.searchBox, { backgroundColor: c.surface }]}>
+          <View style={[styles.searchBox, { backgroundColor: c.surface, borderColor: c.border, borderWidth: isDesktop ? 1 : 0 }]}>
             <Feather name="search" size={17} color={c.inkMuted} />
             <TextInput
               value={query}
@@ -371,7 +413,7 @@ export default function RecipesTab() {
           ) : null}
         </View>
 
-        {/* Clean Modern Recipe Feed */}
+        {/* Clean Modern Recipe Feed (Multi-Column Visual Cards on Desktop, Compact List on Mobile) */}
         {isInitialLoading ? (
           <View style={[styles.emptyBox, { backgroundColor: c.surface }]}>
             <ActivityIndicator size="small" color={c.wordmarkAccent} />
@@ -391,6 +433,93 @@ export default function RecipesTab() {
               </Text>
             </View>
           </FadeSlideIn>
+        ) : gridCols > 1 ? (
+          <View style={styles.desktopGrid}>
+            {desktopGridRows.map((row, rIdx) => (
+              <View key={`row-${rIdx}`} style={styles.desktopGridRow}>
+                {row.map((entry, cIdx) => {
+                  if (!entry) {
+                    return <View key={`empty-${rIdx}-${cIdx}`} style={{ flex: 1 }} />;
+                  }
+                  if (entry.kind === 'add_card') {
+                    return (
+                      <PressScale
+                        key="add-recipe-card"
+                        scaleTo={0.98}
+                        outerStyle={{ flex: 1 }}
+                        onPress={() => router.push('/recipe/new')}
+                        style={[
+                          styles.addInviteCard,
+                          { backgroundColor: c.surface, borderColor: c.border },
+                        ]}
+                      >
+                        <View style={[styles.addInviteOrb, { backgroundColor: c.surfaceMuted }]}>
+                          <Feather name="plus" size={22} color={c.wordmarkAccent} />
+                        </View>
+                        <Text style={[styles.addInviteTitle, { color: c.ink, fontSize: fs(15) }]}>
+                          {lang === 'en' ? 'Add a Family Recipe' : 'Catet Resep Baru'}
+                        </Text>
+                        <Text style={[styles.addInviteSub, { color: c.inkMuted, fontSize: fs(12.5) }]}>
+                          {lang === 'en'
+                            ? 'Save ingredients, steps & timers (+30 Coin)'
+                            : 'Simpan bahan, langkah & timer (+30 Coin)'}
+                        </Text>
+                      </PressScale>
+                    );
+                  }
+                  const { recipe } = entry;
+                  const matchCount = hasAnyFridgeFilter
+                    ? recipe.ingredients.filter(
+                        (i) =>
+                          selectedFridge.some((key) => ingredientMatchesPreset(i, key)) ||
+                          activeCustomTerms.some((term) => i.name.toLowerCase().includes(term)),
+                      ).length
+                    : 0;
+                  return (
+                    <PressScale
+                      key={recipe.id}
+                      scaleTo={0.985}
+                      outerStyle={{ flex: 1 }}
+                      onPress={() => router.push(`/recipe/${recipe.id}`)}
+                      style={[
+                        styles.desktopRecipeCard,
+                        { backgroundColor: c.surface, borderColor: c.border },
+                      ]}
+                    >
+                      <RecipeArt
+                        recipe={recipe}
+                        style={[styles.desktopCover, { backgroundColor: c.surfaceMuted }]}
+                        variant="hero"
+                      />
+                      <View style={styles.desktopCardBody}>
+                        <Text
+                          style={[styles.recipeTitle, { color: c.ink, fontSize: fs(17) }]}
+                          numberOfLines={2}
+                        >
+                          {recipe.title}
+                        </Text>
+                        <Text style={[styles.metaMuted, { color: c.inkMuted, fontSize: fs(13) }]}>
+                          {recipe.authorName} •{' '}
+                          {fmt(t.recipes.servingsShort, { n: recipe.baseServings })} •{' '}
+                          {lang === 'en'
+                            ? `${recipe.steps.length} steps`
+                            : `${recipe.steps.length} langkah`}
+                        </Text>
+                        {matchCount > 0 ? (
+                          <View style={styles.readyLine}>
+                            <View style={[styles.readyDot, { backgroundColor: c.ready }]} />
+                            <Text style={[styles.readyText, { color: c.ready, fontSize: fs(12) }]}>
+                              {fmt(t.recipes.matchCount, { n: matchCount })}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    </PressScale>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
         ) : (
           <View style={styles.listGap}>
             {filtered.map((recipe, idx) => {
@@ -453,11 +582,33 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 112,
   },
+  scrollContentDesktop: {
+    paddingHorizontal: 32,
+    paddingTop: 26,
+    paddingBottom: 48,
+  },
   container: {
     width: '100%',
     maxWidth: 720,
     alignSelf: 'center',
     gap: 14,
+  },
+  containerDesktop: {
+    maxWidth: 1140,
+    gap: 18,
+  },
+  desktopHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  desktopPageTitle: {
+    fontFamily: fonts.extrabold,
+    letterSpacing: -0.4,
+  },
+  desktopPageSub: {
+    fontFamily: fonts.semibold,
   },
   topRow: {
     flexDirection: 'row',
@@ -485,7 +636,7 @@ const styles = StyleSheet.create({
   },
   addBtn: {
     minHeight: 46,
-    paddingHorizontal: 15,
+    paddingHorizontal: 16,
     borderRadius: 999,
     flexDirection: 'row',
     alignItems: 'center',
@@ -551,6 +702,59 @@ const styles = StyleSheet.create({
   },
   chipText: {
     fontFamily: fonts.bold,
+  },
+  desktopGrid: {
+    gap: 16,
+  },
+  desktopGridRow: {
+    flexDirection: 'row',
+    gap: 16,
+  },
+  desktopRecipeCard: {
+    flex: 1,
+    borderRadius: 22,
+    borderWidth: 1,
+    overflow: 'hidden',
+    shadowColor: '#0E241E',
+    shadowOpacity: 0.07,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
+  },
+  desktopCover: {
+    width: '100%',
+    height: 172,
+  },
+  desktopCardBody: {
+    padding: 15,
+    gap: 5,
+  },
+  addInviteCard: {
+    flex: 1,
+    minHeight: 248,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    padding: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  addInviteOrb: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  addInviteTitle: {
+    fontFamily: fonts.extrabold,
+    textAlign: 'center',
+  },
+  addInviteSub: {
+    fontFamily: fonts.semibold,
+    textAlign: 'center',
   },
   listGap: {
     gap: 11,

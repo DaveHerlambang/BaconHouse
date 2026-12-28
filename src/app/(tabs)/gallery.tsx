@@ -11,6 +11,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,6 +30,8 @@ import { fonts } from '@/theme/themes';
 import type { GalleryPhoto } from '@/types/models';
 
 export default function GalleryTab() {
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= 960;
   const insets = useSafeAreaInsets();
   const { theme, fs } = useTheme();
   const { t, lang } = useT();
@@ -179,7 +182,10 @@ export default function GalleryTab() {
     <>
       <ScrollView
         style={{ flex: 1, backgroundColor: c.ground }}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isDesktop ? styles.scrollContentDesktop : undefined,
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -189,7 +195,20 @@ export default function GalleryTab() {
           />
         }
       >
-        <View style={styles.container}>
+        <View style={[styles.container, isDesktop ? styles.containerDesktop : undefined]}>
+          {isDesktop ? (
+            <View style={{ gap: 2 }}>
+              <Text style={[styles.desktopPageTitle, { color: c.ink, fontSize: fs(26) }]}>
+                {lang === 'en' ? 'Family Gallery' : 'Galeri Keluarga'}
+              </Text>
+              <Text style={[styles.desktopPageSub, { color: c.inkMuted, fontSize: fs(13.5) }]}>
+                {lang === 'en'
+                  ? 'Shared dishes and everyday family moments'
+                  : 'Kumpulan foto masakan dan momen bareng keluarga'}
+              </Text>
+            </View>
+          ) : null}
+
           {/* Clean Search Bar + Upload Row (No tags/categories!) */}
           <View style={styles.topRow}>
             <View style={[styles.searchBox, { backgroundColor: c.surface }]}>
@@ -269,9 +288,9 @@ export default function GalleryTab() {
                 if (row.kind === 'trio') {
                   return (
                     <FadeSlideIn key={`trio-${idx}`} delay={rowDelay} distance={8} style={styles.trioRow}>
-                      <View style={{ flex: 1.15 }}>{renderTile(row.lead, 248)}</View>
+                      <View style={{ flex: 1.15 }}>{renderTile(row.lead, isDesktop ? 320 : 248)}</View>
                       <View style={styles.trioRight}>
-                        {row.right.map((p) => renderTile(p, 102))}
+                        {row.right.map((p) => renderTile(p, isDesktop ? 155 : 102))}
                       </View>
                     </FadeSlideIn>
                   );
@@ -279,7 +298,7 @@ export default function GalleryTab() {
                 if (row.kind === 'wide') {
                   return (
                     <FadeSlideIn key={`wide-${idx}`} delay={rowDelay} distance={8}>
-                      {renderTile(row.item, 184)}
+                      {renderTile(row.item, isDesktop ? 260 : 184)}
                     </FadeSlideIn>
                   );
                 }
@@ -287,7 +306,7 @@ export default function GalleryTab() {
                   <FadeSlideIn key={`pair-${idx}`} delay={rowDelay} distance={8} style={styles.pairRow}>
                     {row.items.map((p) => (
                       <View key={p.id} style={{ flex: 1 }}>
-                        {renderTile(p, 156)}
+                        {renderTile(p, isDesktop ? 228 : 156)}
                       </View>
                     ))}
                   </FadeSlideIn>
@@ -525,11 +544,27 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 108,
   },
+  scrollContentDesktop: {
+    paddingHorizontal: 32,
+    paddingTop: 26,
+    paddingBottom: 48,
+  },
   container: {
     width: '100%',
     maxWidth: 760,
     alignSelf: 'center',
     gap: 14,
+  },
+  containerDesktop: {
+    maxWidth: 1140,
+    gap: 18,
+  },
+  desktopPageTitle: {
+    fontFamily: fonts.extrabold,
+    letterSpacing: -0.4,
+  },
+  desktopPageSub: {
+    fontFamily: fonts.semibold,
   },
   topRow: {
     flexDirection: 'row',

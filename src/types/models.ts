@@ -71,6 +71,12 @@ export interface FamilyNote {
   updatedAt: string;
 }
 
+export interface ChatReplyRef {
+  id: string;
+  senderName: string;
+  body: string;
+}
+
 export interface ChatMessage {
   id: string;
   senderMemberId: string;
@@ -78,6 +84,7 @@ export interface ChatMessage {
   body: string;
   kind: 'text' | 'recipe_card' | 'voice';
   recipeId?: string;
+  replyTo?: ChatReplyRef;
   viaP2P?: boolean;
   createdAt: string;
 }

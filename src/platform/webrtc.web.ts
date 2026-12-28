@@ -38,6 +38,7 @@ export class FamilyWebRTCBridge {
   private channel: RealtimeChannel | null = null;
   private peers = new Map<string, RTCPeerConnection>();
   private channels = new Map<string, RTCDataChannel>();
+  private peerQueues = new Map<string, Promise<void>>();
   private localStream: MediaStream | null = null;
   private onMessageCb: ((msg: ChatMessage) => void) | null = null;
   private onStatusCb: ((status: WebRTCStatus) => void) | null = null;
@@ -193,16 +194,29 @@ export class FamilyWebRTCBridge {
     };
   }
 
+  /**
+   * Serializes all WebRTC SDP/ICE signaling operations per peer so concurrent
+   * offers/answers never race into `Called in wrong state: stable`.
+   */
+  private enqueuePeerTask(peerId: string, task: () => Promise<void>): Promise<void> {
+    const prev = this.peerQueues.get(peerId) ?? Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(task)
+      .catch(() => {});
+    this.peerQueues.set(peerId, next);
+    return next;
+  }
+
   private async renegotiateWith(peerId: string) {
-    try {
+    await this.enqueuePeerTask(peerId, async () => {
       const pc = this.createPeer(peerId, true);
       if (pc.signalingState !== 'stable') return;
       const offer = await pc.createOffer();
+      if (pc.signalingState !== 'stable') return;
       await pc.setLocalDescription(offer);
       await this.sendSignal({ from: this.memberId, to: peerId, type: 'offer', data: offer });
-    } catch {
-      // Ignore transient renegotiation race; next presence/ICE settles cleanly
-    }
+    });
   }
 
   private async handleSignal(payload: SignalPayload) {
@@ -211,43 +225,67 @@ export class FamilyWebRTCBridge {
 
     if (payload.type === 'presence') {
       if (this.memberId < payload.from) {
+        const existingDc = this.channels.get(payload.from);
+        if (existingDc?.readyState === 'open') return;
         await this.renegotiateWith(payload.from);
       } else {
-        // Let the other peer know we're here too
-        await this.sendSignal({ from: this.memberId, to: payload.from, type: 'presence' });
+        // Only reply to broadcast presence (avoid ping-pong loop when already targeted!)
+        if (!payload.to) {
+          await this.sendSignal({ from: this.memberId, to: payload.from, type: 'presence' });
+        }
       }
       return;
     }
 
     if (payload.type === 'offer') {
-      const pc = this.createPeer(payload.from, false);
-      if (pc.signalingState !== 'stable') {
-        await Promise.all([
-          pc.setLocalDescription({ type: 'rollback' }).catch(() => {}),
-          pc.setRemoteDescription(new RTCSessionDescription(payload.data as RTCSessionDescriptionInit)),
-        ]);
-      } else {
-        await pc.setRemoteDescription(new RTCSessionDescription(payload.data as RTCSessionDescriptionInit));
-      }
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      await this.sendSignal({ from: this.memberId, to: payload.from, type: 'answer', data: answer });
+      const peerId = payload.from;
+      const sdp = payload.data as RTCSessionDescriptionInit;
+      await this.enqueuePeerTask(peerId, async () => {
+        const pc = this.createPeer(peerId, false);
+        const polite = this.memberId < peerId;
+        const offerCollision = pc.signalingState !== 'stable';
+
+        if (offerCollision && !polite) {
+          // Perfect Negotiation: impolite peer ignores colliding offer
+          return;
+        }
+
+        if (offerCollision && polite) {
+          await pc.setLocalDescription({ type: 'rollback' });
+        }
+
+        await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+        if (pc.signalingState !== 'have-remote-offer') return;
+        const answer = await pc.createAnswer();
+        if (pc.signalingState !== 'have-remote-offer') return;
+        await pc.setLocalDescription(answer);
+        await this.sendSignal({ from: this.memberId, to: peerId, type: 'answer', data: answer });
+      });
       return;
     }
 
     if (payload.type === 'answer') {
-      const pc = this.peers.get(payload.from);
-      if (pc && pc.signalingState === 'have-local-offer') {
-        await pc.setRemoteDescription(new RTCSessionDescription(payload.data as RTCSessionDescriptionInit));
-      }
+      const peerId = payload.from;
+      const sdp = payload.data as RTCSessionDescriptionInit;
+      await this.enqueuePeerTask(peerId, async () => {
+        const pc = this.peers.get(peerId);
+        if (pc && pc.signalingState === 'have-local-offer') {
+          await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+        }
+      });
       return;
     }
 
     if (payload.type === 'ice') {
-      const pc = this.peers.get(payload.from);
-      if (pc && payload.data) {
-        await pc.addIceCandidate(new RTCIceCandidate(payload.data as RTCIceCandidateInit)).catch(() => {});
-      }
+      const peerId = payload.from;
+      const candidate = payload.data as RTCIceCandidateInit | undefined;
+      if (!candidate) return;
+      await this.enqueuePeerTask(peerId, async () => {
+        const pc = this.peers.get(peerId);
+        if (pc && pc.remoteDescription) {
+          await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+        }
+      });
       return;
     }
 
@@ -293,7 +331,9 @@ export class FamilyWebRTCBridge {
         sentP2P = true;
       }
     }
-    if (!sentP2P && this.channel) {
+    // Always also broadcast on Realtime channel so non-P2P devices (Expo Go mobile / fresh tabs)
+    // receive messages instantly too (deduplicated cleanly by stable message UUID!)
+    if (this.channel) {
       void this.sendSignal({ from: this.memberId, type: 'chat-fallback', data: msg });
     }
     return sentP2P;
@@ -384,6 +424,7 @@ export class FamilyWebRTCBridge {
       }
     }
     this.peers.clear();
+    this.peerQueues.clear();
     if (this.channel && supabase) {
       void supabase.removeChannel(this.channel);
     }

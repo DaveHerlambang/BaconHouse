@@ -195,12 +195,10 @@ export default function SettingsScreen() {
           <FadeSlideIn delay={45} distance={8}>
             <View style={[styles.surfaceCard, { backgroundColor: c.surface }]}>
               {/* 1-Row Language Selector -> Opens Modal */}
-              <Pressable
+              <PressScale
+                scaleTo={0.99}
                 onPress={() => setLangModalOpen(true)}
-                style={({ pressed }) => [
-                  styles.row,
-                  pressed ? { backgroundColor: c.surfaceMuted } : undefined,
-                ]}
+                style={styles.row}
               >
                 <View style={styles.rowLeft}>
                   <View style={[styles.iconTint, { backgroundColor: c.surfaceMuted }]}>
@@ -217,17 +215,15 @@ export default function SettingsScreen() {
                   </Text>
                   <Feather name="chevron-right" size={17} color={c.inkMuted} />
                 </View>
-              </Pressable>
+              </PressScale>
 
               <View style={[styles.divider, { backgroundColor: c.surfaceMuted }]} />
 
               {/* 1-Row Theme Selector -> Opens Modal */}
-              <Pressable
+              <PressScale
+                scaleTo={0.99}
                 onPress={() => setThemeModalOpen(true)}
-                style={({ pressed }) => [
-                  styles.row,
-                  pressed ? { backgroundColor: c.surfaceMuted } : undefined,
-                ]}
+                style={styles.row}
               >
                 <View style={styles.rowLeft}>
                   <View style={[styles.iconTint, { backgroundColor: c.surfaceMuted }]}>
@@ -250,17 +246,15 @@ export default function SettingsScreen() {
                   </Text>
                   <Feather name="chevron-right" size={17} color={c.inkMuted} />
                 </View>
-              </Pressable>
+              </PressScale>
 
               <View style={[styles.divider, { backgroundColor: c.surfaceMuted }]} />
 
               {/* 1-Row Appearance (Light / Dark / System) Selector -> Opens Modal */}
-              <Pressable
+              <PressScale
+                scaleTo={0.99}
                 onPress={() => setAppearanceModalOpen(true)}
-                style={({ pressed }) => [
-                  styles.row,
-                  pressed ? { backgroundColor: c.surfaceMuted } : undefined,
-                ]}
+                style={styles.row}
               >
                 <View style={styles.rowLeft}>
                   <View style={[styles.iconTint, { backgroundColor: c.surfaceMuted }]}>
@@ -277,7 +271,7 @@ export default function SettingsScreen() {
                   </Text>
                   <Feather name="chevron-right" size={17} color={c.inkMuted} />
                 </View>
-              </Pressable>
+              </PressScale>
 
               <View style={[styles.divider, { backgroundColor: c.surfaceMuted }]} />
 

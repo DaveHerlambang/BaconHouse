@@ -78,21 +78,43 @@ export function BaconPetOverlay() {
 
   const isTabScreen = TAB_ROUTES.has(pathname);
   const isNoteEditor = pathname.startsWith('/note/');
+  const isDesktopSidebarActive = isTabScreen && width >= 960;
+  const isDesktopChat = isDesktopSidebarActive && pathname === '/chat';
   const hasRealComponentLedge = isTabScreen || isNoteEditor;
+
+  const SIDEBAR_WIDTH = 264;
+  const desktopMainWidth = Math.max(320, width - SIDEBAR_WIDTH);
+  const desktopChatWidth = Math.min(desktopMainWidth - 32, 960);
+  const desktopChatLeft = SIDEBAR_WIDTH + (desktopMainWidth - desktopChatWidth) / 2;
 
   const dockMaxWidth = isNoteEditor ? 420 : 520;
   const dockOuterPad = isNoteEditor ? 32 : 28;
   const dockWidth = Math.min(Math.max(220, width - dockOuterPad), dockMaxWidth);
   const dockLeft = (width - dockWidth) / 2;
 
-  const ledgeMinX = Math.max(8, dockLeft + 14);
-  const ledgeMaxX = Math.max(ledgeMinX + 20, dockLeft + dockWidth - SPRITE_SIZE - 14);
+  const ledgeMinX = isDesktopChat
+    ? Math.max(SIDEBAR_WIDTH + 16, desktopChatLeft + 24)
+    : isDesktopSidebarActive
+      ? SIDEBAR_WIDTH + 18
+      : Math.max(8, dockLeft + 14);
+
+  const ledgeMaxX = isDesktopChat
+    ? Math.max(ledgeMinX + 40, desktopChatLeft + desktopChatWidth - SPRITE_SIZE - 24)
+    : isDesktopSidebarActive
+      ? Math.max(ledgeMinX + 40, width - SPRITE_SIZE - 24)
+      : Math.max(ledgeMinX + 20, dockLeft + dockWidth - SPRITE_SIZE - 14);
 
   const dragMinX = 8;
   const dragMaxX = Math.max(dragMinX + 20, width - SPRITE_SIZE - 8);
 
   const bottomPad = Math.max(insets.bottom, 10);
-  const baseBottom = isNoteEditor ? 62 + bottomPad : 64 + bottomPad;
+  const baseBottom = isDesktopChat
+    ? 82
+    : isDesktopSidebarActive
+      ? 6
+      : isNoteEditor
+        ? 62 + bottomPad
+        : 64 + bottomPad;
   const maxLift = Math.max(120, height - baseBottom - SPRITE_SIZE - 76);
 
   const [mood, setMood] = useState<BaconMood>('idle');

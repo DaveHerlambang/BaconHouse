@@ -1,4 +1,5 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
+import { File as ExpoFile } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 import {
@@ -15,6 +16,7 @@ import type {
   AppearanceMode,
   BaconEvent,
   ChatMessage,
+  ChatReplyRef,
   FamilyNote,
   GalleryPhoto,
   LanguageMode,
@@ -183,6 +185,113 @@ async function removeStorageObjectIfOwned(refOrUrl?: string | null): Promise<voi
     .catch(() => {});
 }
 
+function normalizeReplyRef(raw: unknown): ChatReplyRef | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const parsed = raw as Partial<ChatReplyRef>;
+  if (typeof parsed.senderName !== 'string' || typeof parsed.body !== 'string') {
+    return undefined;
+  }
+  return {
+    id: typeof parsed.id === 'string' ? parsed.id : '',
+    senderName: parsed.senderName.slice(0, 48),
+    body: parsed.body.replace(/\s+/g, ' ').trim().slice(0, 120),
+  };
+}
+
+// Read-only fallback decoder for any legacy test rows written before migration 0003
+function decodeMessageBody(raw: string): { body: string; replyTo?: ChatReplyRef } {
+  const match = raw?.match(/^\[\[reply:(\{[\s\S]*?\})\]\]\r?\n([\s\S]*)$/);
+  if (!match) return { body: raw };
+  try {
+    const replyTo = normalizeReplyRef(JSON.parse(match[1]));
+    if (replyTo) {
+      return { body: match[2], replyTo };
+    }
+  } catch {
+    // Fallback to raw text if malformed
+  }
+  return { body: raw };
+}
+
+function base64ToUint8Array(base64: string): Uint8Array {
+  const clean = base64.replace(/\s/g, '');
+  if (typeof globalThis.atob === 'function') {
+    const binary = globalThis.atob(clean);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  }
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const lookup = new Uint8Array(128);
+  for (let i = 0; i < chars.length; i += 1) lookup[chars.charCodeAt(i)] = i;
+  const pad = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
+  const out = new Uint8Array((clean.length * 3) / 4 - pad);
+  let p = 0;
+  for (let i = 0; i < clean.length; i += 4) {
+    const a = lookup[clean.charCodeAt(i)];
+    const b = lookup[clean.charCodeAt(i + 1)];
+    const c = lookup[clean.charCodeAt(i + 2)];
+    const d = lookup[clean.charCodeAt(i + 3)];
+    out[p++] = (a << 2) | (b >> 4);
+    if (p < out.length) out[p++] = ((b & 15) << 4) | (c >> 2);
+    if (p < out.length) out[p++] = ((c & 3) << 6) | d;
+  }
+  return out;
+}
+
+function inferMimeFromUri(uri: string): string {
+  const lower = uri.split('?')[0].toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  return 'image/jpeg';
+}
+
+async function readImageBytes(uri: string): Promise<{ bytes: Uint8Array; mime: string }> {
+  // 1. Direct data: URI decoding (zero fetch() call — 100% immune to CSP!)
+  if (uri.startsWith('data:')) {
+    const commaIdx = uri.indexOf(',');
+    if (commaIdx === -1) throw new Error('Invalid data URI');
+    const header = uri.slice(5, commaIdx);
+    const mimeMatch = header.match(/^([^;]+)/);
+    const mime = (mimeMatch?.[1] || 'image/jpeg').toLowerCase();
+    const payload = uri.slice(commaIdx + 1);
+    const isBase64 = header.includes(';base64');
+    const bytes = isBase64
+      ? base64ToUint8Array(payload)
+      : new TextEncoder().encode(decodeURIComponent(payload));
+    return { bytes, mime };
+  }
+
+  // 2. Native iOS / Android: read binary directly with expo-file-system JSI File API
+  if (Platform.OS !== 'web') {
+    try {
+      const nativeFile = new ExpoFile(uri);
+      const bytes = await nativeFile.bytes();
+      if (bytes && bytes.byteLength > 0) {
+        return { bytes, mime: inferMimeFromUri(uri) };
+      }
+    } catch {
+      // Fall through to fetch(uri).arrayBuffer() for Android content:// URIs if needed
+    }
+  }
+
+  // 3. Web blob:/same-origin or Native content:// fallback via ArrayBuffer
+  const res = await fetch(uri);
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const buf = await res.arrayBuffer();
+  const headerMime = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+  const mime =
+    headerMime && headerMime !== 'application/octet-stream'
+      ? headerMime
+      : inferMimeFromUri(uri);
+  return { bytes: new Uint8Array(buf), mime };
+}
+
 interface UploadResult {
   ok: boolean;
   storedRef: string;
@@ -213,10 +322,18 @@ async function uploadImageIfLocal(uri: string, folder: string): Promise<UploadRe
   }
 
   try {
-    const res = await fetch(uri);
-    const blob = await res.blob();
+    const { bytes, mime } = await readImageBytes(uri);
 
-    if (blob.size > MAX_UPLOAD_BYTES) {
+    if (bytes.byteLength === 0) {
+      return {
+        ok: false,
+        storedRef: '',
+        displayUrl: '',
+        errorMsg: 'File foto kosong atau rusak.',
+      };
+    }
+
+    if (bytes.byteLength > MAX_UPLOAD_BYTES) {
       return {
         ok: false,
         storedRef: '',
@@ -225,8 +342,8 @@ async function uploadImageIfLocal(uri: string, folder: string): Promise<UploadRe
       };
     }
 
-    const mime = (blob.type || 'image/jpeg').toLowerCase();
-    if (blob.type && !ALLOWED_IMAGE_MIMES.has(mime)) {
+    const normalizedMime = mime === 'image/jpg' ? 'image/jpeg' : mime;
+    if (!ALLOWED_IMAGE_MIMES.has(normalizedMime)) {
       return {
         ok: false,
         storedRef: '',
@@ -237,16 +354,15 @@ async function uploadImageIfLocal(uri: string, folder: string): Promise<UploadRe
 
     const extMap: Record<string, string> = {
       'image/jpeg': 'jpg',
-      'image/jpg': 'jpg',
       'image/png': 'png',
       'image/webp': 'webp',
       'image/gif': 'gif',
     };
-    const ext = extMap[mime] || 'jpg';
+    const ext = extMap[normalizedMime] || 'jpg';
     const path = `${HOUSEHOLD_CODE}/${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
 
-    const { error } = await supabase.storage.from(STORAGE_BUCKET).upload(path, blob, {
-      contentType: mime,
+    const { error } = await supabase.storage.from(STORAGE_BUCKET).upload(path, bytes, {
+      contentType: normalizedMime,
       upsert: true,
     });
     if (error) {
@@ -259,19 +375,18 @@ async function uploadImageIfLocal(uri: string, folder: string): Promise<UploadRe
     }
 
     const { data: pubData } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(path);
-    // Keep publicUrl format in DB column for backward compatibility while extractStorageObjectPath
-    // automatically resolves signed URLs whenever the bucket is private!
     const storedRef = pubData.publicUrl || `${STORAGE_REF_PREFIX}${path}`;
     const signedMap = await resolveStorageDisplayUrls([storedRef]);
     const displayUrl = signedMap.get(path) || pubData.publicUrl || uri;
 
     return { ok: true, storedRef, displayUrl };
-  } catch {
+  } catch (err) {
+    const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
     return {
       ok: false,
       storedRef: uri,
       displayUrl: uri,
-      errorMsg: 'Gagal membaca file foto.',
+      errorMsg: `Gagal membaca file foto${detail}.`,
     };
   }
 }
@@ -298,6 +413,7 @@ interface HouseState extends PrefsSlice {
   messages: ChatMessage[];
   gallery: GalleryPhoto[];
   householdId: string | null;
+  hasHydratedRemote: boolean;
   supabaseReady: boolean;
   syncStatus: 'idle' | 'syncing' | 'connected' | 'local';
   webrtcStatus: WebRTCStatus;
@@ -305,11 +421,11 @@ interface HouseState extends PrefsSlice {
   localMediaStream: unknown;
   remoteMediaStream: unknown;
   baconEvent: BaconEvent;
-  toast: { id: number; text: string } | null;
+  toast: { id: number; text: string; tone?: 'success' | 'error' | 'info' } | null;
 
   hydrate: () => Promise<void>;
   syncRemoteData: () => Promise<void>;
-  showToast: (text: string) => void;
+  showToast: (text: string, tone?: 'success' | 'error' | 'info') => void;
   clearToast: () => void;
   triggerBacon: (mood: BaconEvent['mood'], message?: string) => void;
 
@@ -358,7 +474,12 @@ interface HouseState extends PrefsSlice {
   deleteNote: (id: string) => Promise<boolean>;
   togglePinNote: (id: string) => void;
 
-  sendChatMessage: (body: string, kind?: ChatMessage['kind'], recipeId?: string) => void;
+  sendChatMessage: (
+    body: string,
+    kind?: ChatMessage['kind'],
+    recipeId?: string,
+    replyTo?: ChatReplyRef,
+  ) => void;
   receiveChatMessage: (msg: ChatMessage) => void;
   startCall: (mode: 'audio' | 'video') => Promise<void>;
   acceptCall: () => Promise<void>;
@@ -383,6 +504,17 @@ function nowTimeLabel(): string {
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function makeUuid(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+    const r = (Math.random() * 16) | 0;
+    const v = ch === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
 }
 
 function claimDailyCappedAction(userKey: string, action: CoinAction, maxPerDay: number): boolean {
@@ -445,6 +577,7 @@ export const useHouseStore = create<HouseState>((set, get) => {
     messages: [],
     gallery: [],
     householdId: null,
+    hasHydratedRemote: false,
     supabaseReady: isSupabaseConfigured,
     syncStatus: isSupabaseConfigured ? 'idle' : 'local',
     webrtcStatus: {
@@ -465,14 +598,14 @@ export const useHouseStore = create<HouseState>((set, get) => {
     baconEvent: { id: 1, mood: 'idle' },
     toast: null,
 
-    showToast: (text) => {
+    showToast: (text, tone) => {
       const id = Date.now();
-      set({ toast: { id, text } });
+      set({ toast: { id, text, tone } });
       setTimeout(() => {
         if (get().toast?.id === id) {
           set({ toast: null });
         }
-      }, 3200);
+      }, 3400);
     },
 
     clearToast: () => set({ toast: null }),
@@ -516,6 +649,10 @@ export const useHouseStore = create<HouseState>((set, get) => {
         }
 
         const u = sessionRes.session.user;
+        // Ensure Realtime WebSocket carries the authenticated JWT (critical for fresh Incognito sign-ins with RLS!)
+        if (sessionRes.session.access_token) {
+          await supabase.realtime.setAuth(sessionRes.session.access_token).catch(() => {});
+        }
         const username = toDisplayUsername(u.email ?? '');
         const displayName =
           (u.user_metadata?.display_name as string | undefined) ||
@@ -664,11 +801,31 @@ export const useHouseStore = create<HouseState>((set, get) => {
           void supabase.removeChannel(dbRealtimeChannel);
         }
         dbRealtimeChannel = supabase
-          .channel(`baconhouse:db:${HOUSEHOLD_CODE}`)
+          .channel(`baconhouse:db:${HOUSEHOLD_CODE}:${u.id.slice(0, 8)}`)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'recipes' }, scheduleRealtimeSync)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'recipe_notes' }, scheduleRealtimeSync)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'notes' }, scheduleRealtimeSync)
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, scheduleRealtimeSync)
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
+            const row = payload.new as Record<string, unknown> | undefined;
+            if (row && row.id && typeof row.body === 'string') {
+              const dt = row.created_at ? new Date(String(row.created_at)) : new Date();
+              const isToday = dt.toDateString() === new Date().toDateString();
+              const hhmm = dt.toTimeString().slice(0, 5);
+              const stamp = isToday ? hhmm : `${dt.getDate()}/${dt.getMonth() + 1} ${hhmm}`;
+              const decoded = decodeMessageBody(String(row.body));
+              get().receiveChatMessage({
+                id: String(row.id),
+                senderMemberId: String(row.sender_member_id ?? ''),
+                senderName: String(row.sender_name ?? 'Keluarga'),
+                body: decoded.body,
+                replyTo: normalizeReplyRef(row.reply_to) ?? decoded.replyTo,
+                kind: (row.kind as ChatMessage['kind']) ?? 'text',
+                recipeId: row.recipe_id ? String(row.recipe_id) : undefined,
+                createdAt: stamp,
+              });
+            }
+          })
+          .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages' }, scheduleRealtimeSync)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'gallery_photos' }, scheduleRealtimeSync)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'gallery_comments' }, scheduleRealtimeSync)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'members' }, scheduleRealtimeSync)
@@ -818,6 +975,7 @@ export const useHouseStore = create<HouseState>((set, get) => {
 
           return {
             householdId,
+            hasHydratedRemote: true,
             syncStatus: 'connected',
             members: remoteMembers,
             ownedBaconItems: Array.from(new Set([...s.ownedBaconItems, ...myBaconItems])),
@@ -851,11 +1009,13 @@ export const useHouseStore = create<HouseState>((set, get) => {
               const stamp = isToday
                 ? hhmm
                 : `${dt.getDate()}/${dt.getMonth() + 1} ${hhmm}`;
+              const decoded = decodeMessageBody(String(m.body));
               return {
                 id: String(m.id),
                 senderMemberId: String(m.sender_member_id ?? ''),
                 senderName: String(m.sender_name),
-                body: String(m.body),
+                body: decoded.body,
+                replyTo: normalizeReplyRef(m.reply_to) ?? decoded.replyTo,
                 kind: (m.kind as ChatMessage['kind']) ?? 'text',
                 recipeId: m.recipe_id ? String(m.recipe_id) : undefined,
                 createdAt: stamp,
@@ -924,6 +1084,7 @@ export const useHouseStore = create<HouseState>((set, get) => {
         authEmail: '',
         activeMemberId: '',
         householdId: null,
+        hasHydratedRemote: false,
         onlineMemberIds: [],
         members: [],
         recipes: [],
@@ -1482,22 +1643,26 @@ export const useHouseStore = create<HouseState>((set, get) => {
       }
     },
 
-    sendChatMessage: (body, kind = 'text', recipeId) => {
+    sendChatMessage: (body, kind = 'text', recipeId, replyTo) => {
       const trimmed = body.trim();
       if (!trimmed) return;
       const state = get();
       const sender = state.members.find((m) => m.id === state.activeMemberId);
       const senderName = sender?.name ?? (toDisplayUsername(state.authEmail) || 'Keluarga');
-      const tempId = makeId('c');
+      // Stable RFC4122 UUID from ms 0 -> zero FlatList key-swap flicker & clean cross-device dedup!
+      const msgId = makeUuid();
+      const compactReply = normalizeReplyRef(replyTo);
       const msg: ChatMessage = {
-        id: tempId,
+        id: msgId,
         senderMemberId: sender?.id ?? state.activeMemberId,
         senderName,
         body: trimmed,
         kind,
         recipeId,
+        replyTo: compactReply,
         createdAt: nowTimeLabel(),
       };
+      // Send clean human `body` + separate `replyTo` field so older v0.1.0 clients never see raw JSON!
       const sentP2P = webrtcBridge.sendMessage(msg);
       set((s) => ({ messages: [...s.messages, { ...msg, viaP2P: sentP2P }] }));
       get().awardPoints(5, 'daily_chat');
@@ -1516,35 +1681,44 @@ export const useHouseStore = create<HouseState>((set, get) => {
           }
           if (!hhId) return;
 
-          const { data, error } = await supabase!
-            .from('messages')
-            .insert({
-              household_id: hhId,
-              sender_member_id: sender && isUuid(sender.id) ? sender.id : null,
-              sender_name: msg.senderName,
-              body: msg.body,
-              kind: msg.kind,
-              recipe_id: recipeId && isUuid(recipeId) ? recipeId : null,
-            })
-            .select('id')
-            .single();
+          const baseRow: Record<string, unknown> = {
+            id: msgId,
+            household_id: hhId,
+            sender_member_id: sender && isUuid(sender.id) ? sender.id : null,
+            sender_name: msg.senderName,
+            body: msg.body,
+            kind: msg.kind,
+            recipe_id: recipeId && isUuid(recipeId) ? recipeId : null,
+          };
+
+          const insertRow: Record<string, unknown> = compactReply
+            ? { ...baseRow, reply_to: compactReply }
+            : baseRow;
+
+          const { error } = await supabase!.from('messages').insert(insertRow);
 
           if (error) {
-            get().showToast(`Gagal simpan pesan: ${error.message}`);
-            return;
-          }
-          if (data?.id) {
-            set((s) => ({
-              messages: s.messages.map((m) =>
-                m.id === tempId ? { ...m, id: String(data.id) } : m,
-              ),
-            }));
+            // Graceful fallback if migration 0003 (`reply_to` column) hasn't been executed yet
+            if (compactReply && (error.code === 'PGRST204' || error.message.includes('reply_to'))) {
+              const retry = await supabase!.from('messages').insert(baseRow);
+              if (retry.error) {
+                get().showToast(`Gagal simpan pesan: ${retry.error.message}`, 'error');
+              }
+              return;
+            }
+            get().showToast(`Gagal simpan pesan: ${error.message}`, 'error');
           }
         })();
       }
     },
 
-    receiveChatMessage: (msg) => {
+    receiveChatMessage: (incoming) => {
+      const decoded = decodeMessageBody(incoming.body);
+      const msg: ChatMessage = {
+        ...incoming,
+        body: decoded.body,
+        replyTo: incoming.replyTo ?? decoded.replyTo,
+      };
       set((s) => {
         if (
           s.messages.some(

@@ -47,12 +47,23 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     const bg = value.theme.colors.ground;
+    const dark = value.isDark;
     document.body.style.backgroundColor = bg;
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    document.documentElement.style.setProperty(
+      '--bh-scroll-thumb',
+      dark ? 'rgba(215, 238, 230, 0.22)' : 'rgba(17, 34, 30, 0.2)',
+    );
+    document.documentElement.style.setProperty(
+      '--bh-scroll-thumb-hover',
+      dark ? 'rgba(215, 238, 230, 0.38)' : 'rgba(17, 34, 30, 0.36)',
+    );
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
       meta.setAttribute('content', bg);
     }
-  }, [value.theme.colors.ground]);
+  }, [value.theme.colors.ground, value.isDark]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

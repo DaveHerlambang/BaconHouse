@@ -1,5 +1,6 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { HOUSEHOLD_CODE, supabase } from '@/lib/supabase';
+import { CallSession, type CallLeaveSignal } from '@/platform/callSession';
 import type { ChatMessage } from '@/types/models';
 
 export interface WebRTCStatus {
@@ -11,7 +12,7 @@ export interface WebRTCStatus {
 interface SignalPayload {
   from: string;
   to?: string;
-  type: 'presence' | 'offer' | 'answer' | 'ice' | 'chat-fallback' | 'call-invite' | 'call-accept' | 'call-end';
+  type: 'presence' | 'offer' | 'answer' | 'ice' | 'chat-fallback' | 'call-invite' | 'call-accept' | 'call-decline' | 'call-end';
   data?: unknown;
 }
 
@@ -45,9 +46,11 @@ export class FamilyWebRTCBridge {
   private onPresenceCb: ((onlineMemberIds: string[]) => void) | null = null;
   private onIncomingCallCb: ((fromId: string, mode: 'audio' | 'video') => void) | null = null;
   private onCallEndedCb: (() => void) | null = null;
+  private onCallDeclinedCb: ((fromId: string) => void) | null = null;
   private onCallConnectedCb: (() => void) | null = null;
   private onStreamsCb: ((streams: { local: MediaStream | null; remote: MediaStream | null }) => void) | null = null;
-  private remoteStream: MediaStream | null = null;
+  private remoteStreams = new Map<string, MediaStream>();
+  private session = new CallSession();
 
   connect(
     memberId: string,
@@ -58,6 +61,7 @@ export class FamilyWebRTCBridge {
       onIncomingCall?: (fromId: string, mode: 'audio' | 'video') => void;
       onCallConnected?: () => void;
       onCallEnded?: () => void;
+      onCallDeclined?: (fromId: string) => void;
       onStreams?: (streams: { local: MediaStream | null; remote: MediaStream | null }) => void;
     },
   ) {
@@ -70,6 +74,7 @@ export class FamilyWebRTCBridge {
     this.onIncomingCallCb = handlers.onIncomingCall ?? null;
     this.onCallConnectedCb = handlers.onCallConnected ?? null;
     this.onCallEndedCb = handlers.onCallEnded ?? null;
+    this.onCallDeclinedCb = handlers.onCallDeclined ?? null;
     this.onStreamsCb = handlers.onStreams ?? null;
 
     if (!supabase || typeof RTCPeerConnection === 'undefined') {
@@ -80,6 +85,8 @@ export class FamilyWebRTCBridge {
 
     const ch = supabase.channel(`baconhouse:rtc:${HOUSEHOLD_CODE}`, {
       config: {
+        // Private channel: join is authorized by RLS on realtime.messages (migration 0004)
+        private: true,
         broadcast: { self: false },
         presence: { key: memberId },
       },
@@ -100,6 +107,8 @@ export class FamilyWebRTCBridge {
         this.emitStatus('signaling-ready');
         void ch.track({ memberId: this.memberId, onlineAt: Date.now() });
         void this.sendSignal({ from: this.memberId, type: 'presence' });
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        this.emitStatus('local-preview');
       }
     });
 
@@ -120,7 +129,8 @@ export class FamilyWebRTCBridge {
   }
 
   private emitStreams() {
-    this.onStreamsCb?.({ local: this.localStream, remote: this.remoteStream });
+    const remote = Array.from(this.remoteStreams.values()).pop() ?? null;
+    this.onStreamsCb?.({ local: this.localStream, remote });
   }
 
   private async sendSignal(payload: SignalPayload) {
@@ -151,8 +161,9 @@ export class FamilyWebRTCBridge {
     };
 
     pc.ontrack = (event) => {
+      if (!this.session.isParticipant(peerId)) return;
       const stream = event.streams?.[0] ?? new MediaStream([event.track]);
-      this.remoteStream = stream;
+      this.remoteStreams.set(peerId, stream);
       this.emitStreams();
       this.onCallConnectedCb?.();
     };
@@ -170,11 +181,53 @@ export class FamilyWebRTCBridge {
       this.attachDataChannel(peerId, dc);
     }
 
-    if (this.localStream) {
-      this.localStream.getTracks().forEach((track) => pc.addTrack(track, this.localStream!));
+    // Only people who actually joined the call may receive our mic / camera
+    if (this.session.isParticipant(peerId)) {
+      this.attachLocalMedia(pc);
     }
 
     return pc;
+  }
+
+  private attachLocalMedia(pc: RTCPeerConnection) {
+    const stream = this.localStream;
+    if (!stream) return;
+    const senders = pc.getSenders();
+    stream.getTracks().forEach((track) => {
+      if (!senders.some((s) => s.track?.id === track.id)) {
+        pc.addTrack(track, stream);
+      }
+    });
+  }
+
+  /** Stops sending our mic / camera to someone who left while the call continues with others. */
+  private async detachLocalMedia(peerId: string) {
+    await this.enqueuePeerTask(peerId, async () => {
+      const pc = this.peers.get(peerId);
+      pc?.getSenders().forEach((sender) => {
+        if (sender.track) pc.removeTrack(sender);
+      });
+    });
+    if (this.peers.has(peerId)) await this.renegotiateWith(peerId);
+  }
+
+  private handlePeerLeft(fromId: string, type: CallLeaveSignal['type']) {
+    const wasHost = this.session.role === 'host';
+    const outcome = this.session.peerLeft(fromId, type);
+    if (outcome === 'ignored') return;
+    if (type === 'call-decline') this.onCallDeclinedCb?.(fromId);
+
+    if (outcome === 'ended') {
+      this.session.reset();
+      // Anyone still being rung must stop ringing too
+      if (wasHost) void this.sendSignal({ from: this.memberId, type: 'call-end' });
+      this.stopLocalMediaOnly();
+      this.onCallEndedCb?.();
+    } else if (outcome === 'left') {
+      this.remoteStreams.delete(fromId);
+      this.emitStreams();
+      void this.detachLocalMedia(fromId);
+    }
   }
 
   private attachDataChannel(peerId: string, dc: RTCDataChannel) {
@@ -295,30 +348,30 @@ export class FamilyWebRTCBridge {
     }
 
     if (payload.type === 'call-invite') {
+      if (!this.session.receiveInvite(payload.from)) {
+        await this.sendSignal({ from: this.memberId, to: payload.from, type: 'call-decline' });
+        return;
+      }
       const mode = (payload.data as { mode?: 'audio' | 'video' } | undefined)?.mode ?? 'audio';
       this.onIncomingCallCb?.(payload.from, mode);
       return;
     }
 
     if (payload.type === 'call-accept') {
-      // Peer accepted — attach our tracks and send fresh WebRTC offer
-      const pc = this.createPeer(payload.from, true);
-      if (this.localStream) {
-        const senders = pc.getSenders();
-        this.localStream.getTracks().forEach((track) => {
-          if (!senders.some((s) => s.track?.id === track.id)) {
-            pc.addTrack(track, this.localStream!);
-          }
-        });
+      if (!this.session.peerAccepted(payload.from)) {
+        // Answered just after we hung up — let them know instead of leaving them in a dead call
+        await this.sendSignal({ from: this.memberId, to: payload.from, type: 'call-end' });
+        return;
       }
+      // Peer accepted — attach our tracks and send fresh WebRTC offer
+      this.attachLocalMedia(this.createPeer(payload.from, true));
       await this.renegotiateWith(payload.from);
       this.onCallConnectedCb?.();
       return;
     }
 
-    if (payload.type === 'call-end') {
-      this.stopLocalMediaOnly();
-      this.onCallEndedCb?.();
+    if (payload.type === 'call-end' || payload.type === 'call-decline') {
+      this.handlePeerLeft(payload.from, payload.type);
     }
   }
 
@@ -344,10 +397,17 @@ export class FamilyWebRTCBridge {
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
         return { ok: false, error: 'Browser tidak mendukung akses mikrofon/kamera (butuh HTTPS atau localhost).' };
       }
-      this.localStream = await navigator.mediaDevices.getUserMedia({
+      this.session.startHosting(this.memberId, Object.keys(this.channel?.presenceState() ?? {}));
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
         video: mode === 'video',
       });
+      if (this.session.role !== 'host') {
+        // Hung up while the browser was still asking for mic / camera permission
+        stream.getTracks().forEach((t) => t.stop());
+        return { ok: true };
+      }
+      this.localStream = stream;
       this.emitStreams();
       await this.sendSignal({ from: this.memberId, type: 'call-invite', data: { mode } });
       return { ok: true };
@@ -358,19 +418,21 @@ export class FamilyWebRTCBridge {
 
   async answerMediaCall(peerId: string, mode: 'audio' | 'video'): Promise<{ ok: boolean; error?: string }> {
     try {
+      let stream: MediaStream | null = null;
       if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-        this.localStream = await navigator.mediaDevices.getUserMedia({
+        stream = await navigator.mediaDevices.getUserMedia({
           audio: true,
           video: mode === 'video',
         });
+      }
+      if (!this.session.accept(peerId)) {
+        stream?.getTracks().forEach((t) => t.stop());
+        return { ok: false, error: 'Panggilannya keburu ditutup.' };
+      }
+      if (stream) {
+        this.localStream = stream;
         this.emitStreams();
-        const pc = this.createPeer(peerId, false);
-        const senders = pc.getSenders();
-        this.localStream.getTracks().forEach((track) => {
-          if (!senders.some((s) => s.track?.id === track.id)) {
-            pc.addTrack(track, this.localStream!);
-          }
-        });
+        this.attachLocalMedia(this.createPeer(peerId, false));
       }
       await this.sendSignal({ from: this.memberId, to: peerId, type: 'call-accept', data: { mode } });
       this.onCallConnectedCb?.();
@@ -397,17 +459,18 @@ export class FamilyWebRTCBridge {
       this.localStream.getTracks().forEach((t) => t.stop());
       this.localStream = null;
     }
-    this.remoteStream = null;
+    this.remoteStreams.clear();
     this.emitStreams();
   }
 
   stopMediaCall() {
     this.stopLocalMediaOnly();
-    void this.sendSignal({ from: this.memberId, type: 'call-end' });
+    const signal = this.session.leave();
+    if (signal) void this.sendSignal({ from: this.memberId, ...signal });
   }
 
   disconnect() {
-    this.stopLocalMediaOnly();
+    this.stopMediaCall();
     for (const dc of this.channels.values()) {
       try {
         dc.close();

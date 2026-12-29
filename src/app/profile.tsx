@@ -73,8 +73,9 @@ export default function ProfileScreen() {
   const handleSavePhoto = async () => {
     if (!pendingUri) return;
     setSavingPhoto(true);
-    await updateProfilePhoto(pendingUri);
+    const ok = await updateProfilePhoto(pendingUri);
     setSavingPhoto(false);
+    if (!ok) return;
     setPendingUri(null);
     showToast(t.settings.photoUpdated);
   };

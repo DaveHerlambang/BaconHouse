@@ -53,6 +53,8 @@ export const id = {
     stepCounter: 'Langkah {cur} dari {total}',
     timerStart: 'Nyalain Timer {n} menit',
     timerRunning: 'Timer Jalan',
+    otherTimerRunning: 'Timer Langkah {n} masih jalan',
+    otherTimerDone: 'Timer Langkah {n} beres! Cek kompor ya.',
     timerPause: 'Jeda',
     timerReset: 'Ulang',
     timerDone: 'Waktunya beres! Cek kompor ya.',

@@ -55,6 +55,8 @@ export const en: Dictionary = {
     stepCounter: 'Step {cur} of {total}',
     timerStart: 'Start {n} minute timer',
     timerRunning: 'Timer Running',
+    otherTimerRunning: 'Step {n} timer still running',
+    otherTimerDone: "Step {n} timer is up! Give the stove a look.",
     timerPause: 'Pause',
     timerReset: 'Reset',
     timerDone: "Time's up! Give the stove a look.",

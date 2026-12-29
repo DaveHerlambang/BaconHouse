@@ -31,8 +31,10 @@ import {
   FadeSlideIn,
   PressScale,
 } from '@/components/Motion';
+import { KeepScreenAwake } from '@/components/KeepScreenAwake';
 import { RecipeArt } from '@/components/RecipeArt';
 import { SmartKeyboardAvoidingView } from '@/components/SmartKeyboardAvoidingView';
+import { useStepTimers } from '@/hooks/useStepTimers';
 import { fmt, useT } from '@/i18n';
 import { useHouseStore } from '@/store/useHouseStore';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -115,10 +117,23 @@ export default function RecipeDetailScreen() {
     idx: number;
     text: string;
     timerMinutes?: number;
+    timerSec: number;
   } | null>(null);
   const [transitionDir, setTransitionDir] = useState<1 | -1>(1);
-  const [timerSec, setTimerSec] = useState<number | null>(null);
-  const [timerRunning, setTimerRunning] = useState(false);
+  const stepIdxRef = useRef(stepIdx);
+  stepIdxRef.current = stepIdx;
+  const stepTimers = useStepTimers((idx) => {
+    playKitchenTimerChime();
+    showToast(
+      idx === stepIdxRef.current
+        ? t.cookMode.timerDone
+        : fmt(t.cookMode.otherTimerDone, { n: idx + 1 }),
+    );
+  });
+  const currentMinutes = recipe?.steps[stepIdx]?.timerMinutes;
+  const currentTimer = stepTimers.timers[stepIdx];
+  const timerSec = currentMinutes ? (currentTimer?.remainingSec ?? currentMinutes * 60) : null;
+  const timerRunning = Boolean(currentTimer?.endsAt);
   const [reducedMotion, setReducedMotion] = useState(false);
 
   const incomingAnim = useRef(new Animated.Value(1)).current;
@@ -254,20 +269,6 @@ export default function RecipeDetailScreen() {
     return () => loop.stop();
   }, [timerRunning, pulseAnim]);
 
-  useEffect(() => {
-    if (!timerRunning || timerSec === null) return;
-    if (timerSec <= 0) {
-      setTimerRunning(false);
-      playKitchenTimerChime();
-      showToast(t.cookMode.timerDone);
-      return;
-    }
-    const interval = setInterval(() => {
-      setTimerSec((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [timerRunning, timerSec, showToast, t.cookMode.timerDone]);
-
   if (!recipe) {
     return (
       <View style={[styles.missing, { backgroundColor: c.ground }]}>
@@ -279,12 +280,25 @@ export default function RecipeDetailScreen() {
   const ratio = servings / (recipe.baseServings || 1);
   const currentStep = recipe.steps[stepIdx];
 
+  // Running, or finished but not looked at yet, on a step other than the one on screen
+  const otherTimers = Object.entries(stepTimers.timers)
+    .map(([key, timer]) => ({ idx: Number(key), ...timer }))
+    .filter(
+      (timer) =>
+        timer.idx !== stepIdx &&
+        timer.idx < recipe.steps.length &&
+        (timer.endsAt !== null || timer.remainingSec === 0),
+    );
+
   const openCookMode = () => {
+    // Closed by accident while something is on the stove: pick up right where they left off
+    if (stepTimers.anyRunning) {
+      setCookOpen(true);
+      return;
+    }
     setOutgoingStep(null);
     setStepIdx(0);
-    const mins = recipe.steps[0]?.timerMinutes;
-    setTimerSec(mins ? mins * 60 : null);
-    setTimerRunning(false);
+    stepTimers.clearAll();
     setCookSessionKey((k) => k + 1);
     setCookOpen(true);
     runSharedAxisTransition(1, false);
@@ -299,19 +313,20 @@ export default function RecipeDetailScreen() {
         idx: stepIdx,
         text: prev.text,
         timerMinutes: prev.timerMinutes,
+        timerSec: timerSec ?? 0,
       });
     } else {
       setOutgoingStep(null);
     }
+    // A finished timer has been seen once they leave its step, so it starts fresh next time
+    if (timerSec === 0) stepTimers.clear(stepIdx);
     setStepIdx(next);
-    const mins = recipe.steps[next]?.timerMinutes;
-    setTimerSec(mins ? mins * 60 : null);
-    setTimerRunning(false);
     runSharedAxisTransition(dir, Boolean(prev));
   };
 
   const finishCooking = () => {
     setCookOpen(false);
+    stepTimers.clearAll();
     awardPoints(15, 'finish_cook');
     showToast(t.cookMode.doneToast);
   };
@@ -429,9 +444,9 @@ export default function RecipeDetailScreen() {
                   <PressScale
                     scaleTo={0.96}
                     outerStyle={{ flex: 1 }}
-                    onPress={() => {
-                      sendRecipeIngredientsToNotes(recipe.id, servings);
-                      showToast(t.recipes.addedToNotesToast);
+                    onPress={async () => {
+                      const note = await sendRecipeIngredientsToNotes(recipe.id, servings);
+                      if (note) showToast(t.recipes.addedToNotesToast);
                     }}
                     style={[styles.secondaryBtn, { backgroundColor: c.surfaceMuted }]}
                   >
@@ -606,6 +621,7 @@ export default function RecipeDetailScreen() {
             },
           ]}
         >
+          <KeepScreenAwake />
           <View style={styles.cookShell}>
             {/* Top Bar: Dish Title + Close */}
             <View style={styles.cookTopBar}>
@@ -644,6 +660,47 @@ export default function RecipeDetailScreen() {
               reducedMotion={reducedMotion}
               onSelectStep={goStep}
             />
+
+            {/* Timers from other steps stay visible; tap to jump back to that step */}
+            {otherTimers.map((timer) => {
+              const done = timer.endsAt === null;
+              return (
+                <TactilePressable
+                  key={timer.idx}
+                  onPress={() => goStep(timer.idx)}
+                  reducedMotion={reducedMotion}
+                  style={[
+                    styles.otherTimerBar,
+                    {
+                      backgroundColor: done ? c.readySoft : c.pointsSoft,
+                      borderColor: done ? c.ready : c.pointsBorder,
+                    },
+                  ]}
+                >
+                  <Feather
+                    name={done ? 'bell' : 'clock'}
+                    size={17}
+                    color={done ? c.ready : c.points}
+                  />
+                  <Text
+                    style={[
+                      styles.otherTimerText,
+                      { color: done ? c.ready : c.points, fontSize: fs(14) },
+                    ]}
+                  >
+                    {fmt(done ? t.cookMode.otherTimerDone : t.cookMode.otherTimerRunning, {
+                      n: timer.idx + 1,
+                    })}
+                  </Text>
+                  {done ? null : (
+                    <Text style={[styles.otherTimerClock, { color: c.points, fontSize: fs(17) }]}>
+                      {formatTimer(timer.remainingSec)}
+                    </Text>
+                  )}
+                  <Feather name="chevron-right" size={17} color={done ? c.ready : c.points} />
+                </TactilePressable>
+              );
+            })}
 
             {/* Scrollable Body (Stable grounded card + Shared Axis X step stage inside) */}
             <ScrollView
@@ -710,7 +767,7 @@ export default function RecipeDetailScreen() {
                               </Text>
                             </View>
                             <Text style={[styles.timerClock, { fontSize: fs(34) }]}>
-                              {formatTimer(outgoingStep.timerMinutes * 60)}
+                              {formatTimer(outgoingStep.timerSec)}
                             </Text>
                           </View>
                         </View>
@@ -810,7 +867,7 @@ export default function RecipeDetailScreen() {
 
                         <View style={styles.timerBtns}>
                           <TactilePressable
-                            onPress={() => setTimerRunning((r) => !r)}
+                            onPress={() => stepTimers.toggle(stepIdx, currentMinutes ?? 1)}
                             reducedMotion={reducedMotion}
                             outerStyle={{ flex: 1 }}
                             style={[styles.timerPrimaryBtn, { backgroundColor: '#FFFFFF' }]}
@@ -823,10 +880,7 @@ export default function RecipeDetailScreen() {
                             </Text>
                           </TactilePressable>
                           <TactilePressable
-                            onPress={() => {
-                              setTimerRunning(false);
-                              setTimerSec((currentStep?.timerMinutes ?? 1) * 60);
-                            }}
+                            onPress={() => stepTimers.clear(stepIdx)}
                             reducedMotion={reducedMotion}
                             style={styles.timerResetBtn}
                           >
@@ -1333,6 +1387,24 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
+  },
+  otherTimerBar: {
+    minHeight: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  otherTimerText: {
+    flex: 1,
+    fontFamily: fonts.bold,
+  },
+  otherTimerClock: {
+    fontFamily: fonts.extrabold,
+    fontVariant: ['tabular-nums'],
   },
   cookBodyScroll: {
     gap: 14,

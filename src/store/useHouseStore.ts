@@ -64,6 +64,8 @@ const DAILY_ACTION_CAPS: Record<CoinAction, number> = {
 
 let dbRealtimeChannel: RealtimeChannel | null = null;
 let realtimeSyncTimer: ReturnType<typeof setTimeout> | null = null;
+// Syncs can overlap and chat polls every 10s, so an outage is announced once until a sync succeeds
+let outageAnnounced = false;
 
 // Cache signed URLs for 90 minutes (out of 120-min TTL) so realtime syncs never flicker images
 const SIGNED_URL_TTL_SEC = 7200;
@@ -183,6 +185,14 @@ async function removeStorageObjectIfOwned(refOrUrl?: string | null): Promise<voi
     .from(STORAGE_BUCKET)
     .remove([objectPath])
     .catch(() => {});
+}
+
+/**
+ * Cleans up a fresh upload only when the server definitely rejected the row. With a lost
+ * connection (status 0) the row may have been saved, and deleting its photo would break it.
+ */
+function discardRejectedUpload(status: number, storedRef: string): void {
+  if (status >= 400) void removeStorageObjectIfOwned(storedRef);
 }
 
 function normalizeReplyRef(raw: unknown): ChatReplyRef | undefined {
@@ -368,8 +378,8 @@ async function uploadImageIfLocal(uri: string, folder: string): Promise<UploadRe
     if (error) {
       return {
         ok: false,
-        storedRef: uri,
-        displayUrl: uri,
+        storedRef: '',
+        displayUrl: '',
         errorMsg: `Gagal unggah foto: ${error.message}`,
       };
     }
@@ -384,8 +394,8 @@ async function uploadImageIfLocal(uri: string, folder: string): Promise<UploadRe
     const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
     return {
       ok: false,
-      storedRef: uri,
-      displayUrl: uri,
+      storedRef: '',
+      displayUrl: '',
       errorMsg: `Gagal membaca file foto${detail}.`,
     };
   }
@@ -431,7 +441,7 @@ interface HouseState extends PrefsSlice {
 
   signIn: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   signOut: () => Promise<void>;
-  updateProfilePhoto: (localUri: string) => Promise<void>;
+  updateProfilePhoto: (localUri: string) => Promise<boolean>;
   changePassword: (input: {
     oldPassword: string;
     newPassword: string;
@@ -454,7 +464,7 @@ interface HouseState extends PrefsSlice {
     photoUrl: string;
     ingredients: RecipeIngredient[];
     steps: RecipeStep[];
-  }) => Promise<Recipe>;
+  }) => Promise<Recipe | null>;
   updateRecipe: (
     id: string,
     input: {
@@ -468,9 +478,14 @@ interface HouseState extends PrefsSlice {
   ) => Promise<Recipe | null>;
   deleteRecipe: (id: string) => Promise<boolean>;
   addRecipeNote: (recipeId: string, body: string) => void;
-  sendRecipeIngredientsToNotes: (recipeId: string, servings: number) => FamilyNote | null;
+  sendRecipeIngredientsToNotes: (recipeId: string, servings: number) => Promise<FamilyNote | null>;
 
-  saveNote: (input: { id?: string; title: string; blocks: RichBlock[]; pinned: boolean }) => FamilyNote;
+  saveNote: (input: {
+    id?: string;
+    title: string;
+    blocks: RichBlock[];
+    pinned: boolean;
+  }) => Promise<FamilyNote | null>;
   deleteNote: (id: string) => Promise<boolean>;
   togglePinNote: (id: string) => void;
 
@@ -792,6 +807,10 @@ export const useHouseStore = create<HouseState>((set, get) => {
               remoteMediaStream: null,
             });
           },
+          onCallDeclined: (fromId) => {
+            const name = get().members.find((m) => m.id === fromId)?.name ?? 'Keluarga';
+            get().showToast(`${name} lagi nggak bisa angkat telepon.`, 'error');
+          },
           onStreams: ({ local, remote }) => {
             set({ localMediaStream: local, remoteMediaStream: remote });
           },
@@ -908,9 +927,30 @@ export const useHouseStore = create<HouseState>((set, get) => {
               .eq('household_id', householdId),
           ]);
 
-        if (msgRes.error) {
-          get().showToast(`Gagal baca riwayat chat: ${msgRes.error.message}`);
+        // An expired login can read as "zero rows" under RLS. We are always in our own member
+        // list, so an empty one means lost access, not an empty house: keep everything as is.
+        if (get().activeMemberId && !memRes.error && memRes.data?.length === 0) {
+          set({ syncStatus: 'local' });
+          return;
         }
+
+        // supabase-js reports network failures as `{ data: null, error }` instead of throwing.
+        // A failed table must keep what is already on screen, never be treated as an empty list.
+        const hasFailure = [
+          memRes,
+          recRes,
+          recNoteRes,
+          noteRes,
+          msgRes,
+          galRes,
+          galComRes,
+          unlockRes,
+        ].some((res) => res.error);
+
+        if (hasFailure && !outageAnnounced) {
+          get().showToast('Gagal ambil data terbaru. Cek koneksi internet kamu ya.', 'error');
+        }
+        outageAnnounced = hasFailure;
 
         // Batch-sign all private storage object paths in ONE request (cached 90m)
         const allMediaRefs: Array<string | null | undefined> = [
@@ -975,11 +1015,11 @@ export const useHouseStore = create<HouseState>((set, get) => {
 
           return {
             householdId,
-            hasHydratedRemote: true,
-            syncStatus: 'connected',
-            members: remoteMembers,
+            hasHydratedRemote: s.hasHydratedRemote || !recRes.error,
+            syncStatus: hasFailure ? 'local' : 'connected',
+            members: memRes.error ? s.members : remoteMembers,
             ownedBaconItems: Array.from(new Set([...s.ownedBaconItems, ...myBaconItems])),
-            recipes: (recRes.data ?? []).map((r) => ({
+            recipes: recRes.error ? s.recipes : (recRes.data ?? []).map((r) => ({
               id: String(r.id),
               title: String(r.title),
               authorName: String(r.author_name),
@@ -990,10 +1030,13 @@ export const useHouseStore = create<HouseState>((set, get) => {
               isTonightPick: Boolean(r.is_tonight_pick),
               ingredients: (r.ingredients as RecipeIngredient[]) ?? [],
               steps: (r.steps as RecipeStep[]) ?? [],
-              notes: notesByRecipe.get(String(r.id)) ?? [],
+              notes:
+                (recNoteRes.error
+                  ? s.recipes.find((prev) => prev.id === String(r.id))?.notes
+                  : notesByRecipe.get(String(r.id))) ?? [],
               createdAt: String(r.created_at),
             })),
-            notes: (noteRes.data ?? []).map((n) => ({
+            notes: noteRes.error ? s.notes : (noteRes.data ?? []).map((n) => ({
               id: String(n.id),
               title: String(n.title),
               authorName: String(n.author_name),
@@ -1002,7 +1045,7 @@ export const useHouseStore = create<HouseState>((set, get) => {
               pinned: Boolean(n.pinned),
               updatedAt: new Date(String(n.updated_at)).toLocaleDateString(),
             })),
-            messages: orderedMessages.map((m) => {
+            messages: msgRes.error ? s.messages : orderedMessages.map((m) => {
               const dt = new Date(String(m.created_at));
               const isToday = dt.toDateString() === new Date().toDateString();
               const hhmm = dt.toTimeString().slice(0, 5);
@@ -1021,7 +1064,7 @@ export const useHouseStore = create<HouseState>((set, get) => {
                 createdAt: stamp,
               };
             }),
-            gallery: (galRes.data ?? []).map((g) => ({
+            gallery: galRes.error ? s.gallery : (galRes.data ?? []).map((g) => ({
               id: String(g.id),
               imageUrl: hydrateDisplayUrl(String(g.image_url), signedMap),
               caption: String(g.caption ?? ''),
@@ -1030,7 +1073,10 @@ export const useHouseStore = create<HouseState>((set, get) => {
               kind: (g.kind as GalleryPhoto['kind']) ?? 'dish',
               span: (g.span as GalleryPhoto['span']) ?? 'square',
               likedBy: (g.liked_by as string[]) ?? [],
-              comments: commentsByPhoto.get(String(g.id)) ?? [],
+              comments:
+                (galComRes.error
+                  ? s.gallery.find((prev) => prev.id === String(g.id))?.comments
+                  : commentsByPhoto.get(String(g.id))) ?? [],
               createdAt: new Date(String(g.created_at)).toLocaleDateString(),
             })),
           };
@@ -1113,8 +1159,20 @@ export const useHouseStore = create<HouseState>((set, get) => {
 
       const uploaded = await uploadImageIfLocal(localUri, 'avatars');
       if (!uploaded.ok) {
-        if (uploaded.errorMsg) get().showToast(uploaded.errorMsg);
-        return;
+        if (uploaded.errorMsg) get().showToast(uploaded.errorMsg, 'error');
+        return false;
+      }
+
+      if (supabase && isUuid(memberId)) {
+        const { error, status } = await supabase
+          .from('members')
+          .update({ avatar_url: uploaded.storedRef })
+          .eq('id', memberId);
+        if (error) {
+          get().showToast(`Gagal simpan foto profil: ${error.message}`, 'error');
+          discardRejectedUpload(status, uploaded.storedRef);
+          return false;
+        }
       }
 
       set((s) => ({
@@ -1123,19 +1181,14 @@ export const useHouseStore = create<HouseState>((set, get) => {
         ),
       }));
 
-      if (!supabase) return;
+      if (!supabase) return true;
       await supabase.auth
         .updateUser({ data: { avatar_url: uploaded.storedRef } })
         .catch(() => {});
-      if (isUuid(memberId)) {
-        await supabase
-          .from('members')
-          .update({ avatar_url: uploaded.storedRef })
-          .eq('id', memberId);
-      }
       if (previousAvatar && previousAvatar !== uploaded.storedRef) {
         void removeStorageObjectIfOwned(previousAvatar);
       }
+      return true;
     },
 
     changePassword: async ({ oldPassword, newPassword }) => {
@@ -1373,32 +1426,36 @@ export const useHouseStore = create<HouseState>((set, get) => {
           hhId = hh?.id ? String(hh.id) : null;
           if (hhId) set({ householdId: hhId });
         }
-        if (hhId) {
-          const uploaded = await uploadImageIfLocal(created.photoUrl, 'recipes');
-          if (!uploaded.ok && uploaded.errorMsg) {
-            get().showToast(uploaded.errorMsg);
-          }
-          const { data, error } = await supabase
-            .from('recipes')
-            .insert({
-              household_id: hhId,
-              author_member_id: author && isUuid(author.id) ? author.id : null,
-              author_name: created.authorName,
-              title: created.title,
-              cook_minutes: created.cookMinutes,
-              base_servings: created.baseServings,
-              photo_url: uploaded.storedRef,
-              ingredients: created.ingredients,
-              steps: created.steps,
-            })
-            .select('id')
-            .single();
-          if (error) {
-            get().showToast(`Gagal simpan resep: ${error.message}`);
-          } else if (data?.id) {
-            created = { ...created, id: String(data.id), photoUrl: uploaded.displayUrl };
-          }
+        if (!hhId) {
+          get().showToast('Gagal simpan resep. Cek koneksi internet kamu ya.', 'error');
+          return null;
         }
+        const uploaded = await uploadImageIfLocal(created.photoUrl, 'recipes');
+        if (!uploaded.ok) {
+          if (uploaded.errorMsg) get().showToast(uploaded.errorMsg, 'error');
+          return null;
+        }
+        const { data, error, status } = await supabase
+          .from('recipes')
+          .insert({
+            household_id: hhId,
+            author_member_id: author && isUuid(author.id) ? author.id : null,
+            author_name: created.authorName,
+            title: created.title,
+            cook_minutes: created.cookMinutes,
+            base_servings: created.baseServings,
+            photo_url: uploaded.storedRef,
+            ingredients: created.ingredients,
+            steps: created.steps,
+          })
+          .select('id')
+          .single();
+        if (error || !data?.id) {
+          get().showToast(`Gagal simpan resep: ${error?.message ?? 'coba lagi ya'}`, 'error');
+          discardRejectedUpload(status, uploaded.storedRef);
+          return null;
+        }
+        created = { ...created, id: String(data.id), photoUrl: uploaded.displayUrl };
       }
 
       set((s) => ({
@@ -1415,8 +1472,8 @@ export const useHouseStore = create<HouseState>((set, get) => {
 
       const previousPhoto = target.photoUrl;
       const uploaded = await uploadImageIfLocal(input.photoUrl, 'recipes');
-      if (!uploaded.ok && uploaded.errorMsg) {
-        get().showToast(uploaded.errorMsg);
+      if (!uploaded.ok) {
+        if (uploaded.errorMsg) get().showToast(uploaded.errorMsg, 'error');
         return null;
       }
 
@@ -1435,7 +1492,7 @@ export const useHouseStore = create<HouseState>((set, get) => {
       }));
 
       if (supabase && isUuid(id)) {
-        const { error } = await supabase
+        const { error, status } = await supabase
           .from('recipes')
           .update({
             title: updated.title,
@@ -1447,12 +1504,14 @@ export const useHouseStore = create<HouseState>((set, get) => {
             updated_at: new Date().toISOString(),
           })
           .eq('id', id);
-        if (error) {
-          get().showToast(`Gagal ubah resep: ${error.message}`);
-          return null;
-        }
         const prevPath = extractStorageObjectPath(previousPhoto);
         const nextPath = extractStorageObjectPath(uploaded.storedRef);
+        if (error) {
+          get().showToast(`Gagal ubah resep: ${error.message}`, 'error');
+          set((s) => ({ recipes: s.recipes.map((r) => (r.id === id ? target : r)) }));
+          if (nextPath !== prevPath) discardRejectedUpload(status, uploaded.storedRef);
+          return null;
+        }
         if (prevPath && prevPath !== nextPath) {
           void removeStorageObjectIfOwned(previousPhoto);
         }
@@ -1511,7 +1570,7 @@ export const useHouseStore = create<HouseState>((set, get) => {
       }
     },
 
-    sendRecipeIngredientsToNotes: (recipeId, servings) => {
+    sendRecipeIngredientsToNotes: async (recipeId, servings) => {
       const state = get();
       const recipe = state.recipes.find((r) => r.id === recipeId);
       if (!recipe) return null;
@@ -1538,7 +1597,7 @@ export const useHouseStore = create<HouseState>((set, get) => {
       });
     },
 
-    saveNote: (input) => {
+    saveNote: async (input) => {
       const state = get();
       const author = state.members.find((m) => m.id === state.activeMemberId);
       const authorName = author?.name ?? 'Keluarga';
@@ -1546,74 +1605,74 @@ export const useHouseStore = create<HouseState>((set, get) => {
       const finalBlocks: RichBlock[] =
         cleanBlocks.length > 0 ? cleanBlocks : [{ id: makeId('b'), type: 'p', text: '' }];
 
+      const title = input.title.trim() || 'Catatan Rumah';
+
+      // Save first, then show it: a failed save keeps the editor open with the text intact
       if (input.id) {
-        let updated: FamilyNote | null = null;
-        set((s) => ({
-          notes: s.notes.map((n) => {
-            if (n.id !== input.id) return n;
-            updated = {
-              ...n,
-              title: input.title.trim() || 'Catatan Rumah',
+        const target = state.notes.find((n) => n.id === input.id);
+        if (!target) return null;
+        if (supabase && isUuid(input.id)) {
+          const { error } = await supabase
+            .from('notes')
+            .update({
+              title,
               blocks: finalBlocks,
               pinned: input.pinned,
-              updatedAt: nowTimeLabel(),
-            };
-            return updated;
-          }),
-        }));
-        if (supabase && isUuid(input.id)) {
-          void (async () => {
-            const { error } = await supabase!
-              .from('notes')
-              .update({
-                title: input.title.trim() || 'Catatan Rumah',
-                blocks: finalBlocks,
-                pinned: input.pinned,
-                updated_at: new Date().toISOString(),
-              })
-              .eq('id', input.id!);
-            if (error) get().showToast(`Gagal simpan catatan: ${error.message}`);
-          })();
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', input.id);
+          if (error) {
+            get().showToast(`Gagal simpan catatan: ${error.message}`, 'error');
+            return null;
+          }
         }
-        return updated!;
+        const updated: FamilyNote = {
+          ...target,
+          title,
+          blocks: finalBlocks,
+          pinned: input.pinned,
+          updatedAt: nowTimeLabel(),
+        };
+        set((s) => ({ notes: s.notes.map((n) => (n.id === updated.id ? updated : n)) }));
+        return updated;
       }
 
-      const tempId = makeId('n');
-      const created: FamilyNote = {
-        id: tempId,
-        title: input.title.trim() || 'Catatan Rumah',
+      let created: FamilyNote = {
+        id: makeId('n'),
+        title,
         authorName,
         authorMemberId: author?.id ?? state.activeMemberId,
         blocks: finalBlocks,
         pinned: input.pinned,
         updatedAt: nowTimeLabel(),
       };
-      set((s) => ({ notes: [created, ...s.notes] }));
-      get().awardPoints(15, 'new_note');
 
-      if (supabase && state.householdId) {
-        void (async () => {
-          const { data, error } = await supabase!
-            .from('notes')
-            .insert({
-              household_id: state.householdId,
-              author_member_id: author && isUuid(author.id) ? author.id : null,
-              author_name: created.authorName,
-              title: created.title,
-              blocks: created.blocks,
-              pinned: created.pinned,
-            })
-            .select('id')
-            .single();
-          if (error) {
-            get().showToast(`Gagal simpan catatan: ${error.message}`);
-          } else if (data?.id) {
-            set((s) => ({
-              notes: s.notes.map((n) => (n.id === tempId ? { ...n, id: String(data.id) } : n)),
-            }));
-          }
-        })();
+      if (supabase) {
+        if (!state.householdId) {
+          get().showToast('Gagal simpan catatan. Cek koneksi internet kamu ya.', 'error');
+          return null;
+        }
+        const { data, error } = await supabase
+          .from('notes')
+          .insert({
+            household_id: state.householdId,
+            author_member_id: author && isUuid(author.id) ? author.id : null,
+            author_name: created.authorName,
+            title: created.title,
+            blocks: created.blocks,
+            pinned: created.pinned,
+          })
+          .select('id')
+          .single();
+        if (error || !data?.id) {
+          get().showToast(`Gagal simpan catatan: ${error?.message ?? 'coba lagi ya'}`, 'error');
+          return null;
+        }
+        created = { ...created, id: String(data.id) };
       }
+
+      set((s) => ({ notes: [created, ...s.notes.filter((n) => n.id !== created.id)] }));
+      get().awardPoints(15, 'new_note');
       return created;
     },
 
@@ -1802,7 +1861,7 @@ export const useHouseStore = create<HouseState>((set, get) => {
 
       const uploaded = await uploadImageIfLocal(input.imageUrl, 'gallery');
       if (!uploaded.ok) {
-        if (uploaded.errorMsg) get().showToast(uploaded.errorMsg);
+        if (uploaded.errorMsg) get().showToast(uploaded.errorMsg, 'error');
         return null;
       }
 
@@ -1831,27 +1890,31 @@ export const useHouseStore = create<HouseState>((set, get) => {
           hhId = hh?.id ? String(hh.id) : null;
           if (hhId) set({ householdId: hhId });
         }
-        if (hhId) {
-          const { data, error } = await supabase
-            .from('gallery_photos')
-            .insert({
-              household_id: hhId,
-              author_member_id: author && isUuid(author.id) ? author.id : null,
-              author_name: photo.authorName,
-              image_url: uploaded.storedRef,
-              caption: photo.caption,
-              kind: photo.kind,
-              span: photo.span,
-              liked_by: photo.likedBy,
-            })
-            .select('id')
-            .single();
-          if (error) {
-            get().showToast(`Gagal upload foto: ${error.message}`);
-          } else if (data?.id) {
-            photo = { ...photo, id: String(data.id), imageUrl: uploaded.displayUrl };
-          }
+        if (!hhId) {
+          get().showToast('Gagal upload foto. Cek koneksi internet kamu ya.', 'error');
+          void removeStorageObjectIfOwned(uploaded.storedRef);
+          return null;
         }
+        const { data, error, status } = await supabase
+          .from('gallery_photos')
+          .insert({
+            household_id: hhId,
+            author_member_id: author && isUuid(author.id) ? author.id : null,
+            author_name: photo.authorName,
+            image_url: uploaded.storedRef,
+            caption: photo.caption,
+            kind: photo.kind,
+            span: photo.span,
+            liked_by: photo.likedBy,
+          })
+          .select('id')
+          .single();
+        if (error || !data?.id) {
+          get().showToast(`Gagal upload foto: ${error?.message ?? 'coba lagi ya'}`, 'error');
+          discardRejectedUpload(status, uploaded.storedRef);
+          return null;
+        }
+        photo = { ...photo, id: String(data.id), imageUrl: uploaded.displayUrl };
       }
 
       set((s) => ({

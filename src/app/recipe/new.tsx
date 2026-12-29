@@ -857,6 +857,7 @@ export default function RecipeEditorScreen() {
       steps: parsedSteps,
     });
     setSaving(false);
+    if (!created) return; // The store already explained why; keep the form so nothing is retyped
     showToast(t.newRecipe.savedToast);
     router.replace(`/recipe/${created.id}`);
   };

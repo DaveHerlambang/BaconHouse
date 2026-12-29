@@ -52,6 +52,7 @@ export default function NoteEditorScreen() {
   );
   const [activeBlockId, setActiveBlockId] = useState<string>(blocks[0].id);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const hydratedIdRef = useRef<string | null>(existing?.id ?? null);
 
   useEffect(() => {
@@ -148,14 +149,17 @@ export default function NoteEditorScreen() {
     }
   };
 
-  const handleSave = () => {
-    if (!isNew && !existing) return;
-    saveNote({
+  const handleSave = async () => {
+    if (saving || (!isNew && !existing)) return;
+    setSaving(true);
+    const saved = await saveNote({
       id: existing?.id,
       title,
       blocks,
       pinned,
     });
+    setSaving(false);
+    if (!saved) return;
     showToast(existing ? t.notes.updatedToast : t.notes.savedToast);
     goBackToNotes();
   };
@@ -205,8 +209,12 @@ export default function NoteEditorScreen() {
 
               <PressScale
                 scaleTo={0.95}
-                onPress={handleSave}
-                style={[styles.headerSaveBtn, { backgroundColor: c.headerBg }]}
+                disabled={saving}
+                onPress={() => void handleSave()}
+                style={[
+                  styles.headerSaveBtn,
+                  { backgroundColor: c.headerBg, opacity: saving ? 0.7 : 1 },
+                ]}
               >
                 <Feather name="check" size={15} color={c.headerText} />
                 <Text style={[styles.headerSaveText, { color: c.headerText }]}>

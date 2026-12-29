@@ -2,6 +2,20 @@
 
 All notable changes to **BaconHouse** are documented here following `MAJOR.MINOR.PATCH` rules in [VERSIONING.md](./VERSIONING.md).
 
+## [0.2.1] - 2026-12-29
+
+> Run `supabase/migrations/0004_private_realtime_channel.sql` in the Supabase SQL Editor **before** releasing this version.
+
+### Security
+- **Private Family Channel**: Live chat, online status, and call signaling now use a private Realtime channel that only signed-in household members can join (`0004_private_realtime_channel.sql`).
+
+### Fixed
+- **Lists No Longer Go Empty on a Bad Connection**: Recipes, notes, chat, and gallery stay on screen when a refresh fails, with a single notice per outage.
+- **Failed Saves Are No Longer Reported as Saved**: Recipes, notes, gallery photos, and profile photos only appear, award Coins, and show a success message after the server confirms them. A failed recipe or note keeps the editor open with its content.
+- **Declining a Call No Longer Hangs Up on Everyone**: One person declining or leaving only affects that person, the caller is told who could not answer, and people already in a call decline new ones automatically.
+- **Cook Mode Timers Keep Running Between Steps**: Each step has its own timer, timers from other steps stay visible and are one tap away, and time stays accurate after the app has been in the background.
+- **Screen Stays On in Cook Mode** on supported devices and browsers.
+
 ## [0.2.0] - 2026-12-28
 
 ### Added

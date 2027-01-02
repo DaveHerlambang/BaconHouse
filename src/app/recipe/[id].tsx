@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BaconSprite } from '@/components/BaconSprite';
+import { ConfirmModal } from '@/components/ConfirmModal';
 import {
   MOTION_DURATION,
   MOTION_EASING,
@@ -27,7 +28,6 @@ import {
 } from '@/components/CookStepMotion';
 import {
   AnimatedNumberPop,
-  DialogCardMotion,
   FadeSlideIn,
   PressScale,
 } from '@/components/Motion';
@@ -86,7 +86,7 @@ function playKitchenTimerChime(): void {
 export default function RecipeDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
-  const { theme, fs } = useTheme();
+  const { theme, fs, lh } = useTheme();
   const { t, lang } = useT();
   const c = theme.colors;
 
@@ -354,20 +354,22 @@ export default function RecipeDetailScreen() {
           headerRight: () => (
             <View style={styles.headerActions}>
               <PressScale
-                scaleTo={0.9}
+                scaleTo={0.92}
+                accessibilityRole="button"
                 accessibilityLabel={t.recipes.editBtn}
                 onPress={() => router.push(`/recipe/new?editId=${recipe.id}`)}
-                style={[styles.headerIconBtn, { backgroundColor: c.surface }]}
+                style={[styles.headerIconBtn, { backgroundColor: c.surface, borderColor: c.border }]}
               >
-                <Feather name="edit-2" size={16} color={c.ink} />
+                <Feather name="edit-2" size={17} color={c.ink} />
               </PressScale>
               <PressScale
-                scaleTo={0.9}
+                scaleTo={0.92}
+                accessibilityRole="button"
                 accessibilityLabel={t.recipes.deleteBtn}
                 onPress={() => setConfirmDeleteOpen(true)}
-                style={[styles.headerIconBtn, { backgroundColor: c.surface }]}
+                style={[styles.headerIconBtn, { backgroundColor: c.dangerSoft, borderColor: 'transparent' }]}
               >
-                <Feather name="trash-2" size={16} color={c.danger} />
+                <Feather name="trash-2" size={17} color={c.danger} />
               </PressScale>
             </View>
           ),
@@ -390,7 +392,7 @@ export default function RecipeDetailScreen() {
 
             <View style={styles.heroBody}>
               <View style={styles.heroHeaderBlock}>
-                <Text style={[styles.title, { color: c.ink, fontSize: fs(23) }]}>
+                <Text style={[styles.title, { color: c.ink, fontSize: fs(22), lineHeight: lh(30) }]}>
                   {recipe.title}
                 </Text>
 
@@ -491,21 +493,29 @@ export default function RecipeDetailScreen() {
               <View style={[styles.scalerBox, { backgroundColor: c.surfaceMuted }]}>
                 <PressScale
                   scaleTo={0.88}
+                  haptic
+                  hitSlop={4}
+                  accessibilityRole="button"
+                  accessibilityLabel="Decrease servings"
                   onPress={() => setServings((s) => Math.max(1, s - 1))}
                   style={[styles.scalerBtn, { backgroundColor: c.surface }]}
                 >
-                  <Feather name="minus" size={15} color={c.ink} />
+                  <Feather name="minus" size={16} color={c.ink} />
                 </PressScale>
                 <AnimatedNumberPop
                   value={fmt(t.recipes.servingsShort, { n: servings })}
-                  style={[styles.scalerValue, { color: c.ink, fontSize: fs(13.5) }]}
+                  style={[styles.scalerValue, { color: c.ink, fontSize: fs(14) }]}
                 />
                 <PressScale
                   scaleTo={0.88}
+                  haptic
+                  hitSlop={4}
+                  accessibilityRole="button"
+                  accessibilityLabel="Increase servings"
                   onPress={() => setServings((s) => Math.min(12, s + 1))}
                   style={[styles.scalerBtn, { backgroundColor: c.surface }]}
                 >
-                  <Feather name="plus" size={15} color={c.ink} />
+                  <Feather name="plus" size={16} color={c.ink} />
                 </PressScale>
               </View>
             </View>
@@ -549,8 +559,8 @@ export default function RecipeDetailScreen() {
                       {i + 1}
                     </Text>
                   </View>
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <Text style={[styles.stepText, { color: c.ink, fontSize: fs(15) }]}>{step.text}</Text>
+                  <View style={{ flex: 1, gap: 6 }}>
+                    <Text style={[styles.stepText, { color: c.ink, fontSize: fs(15), lineHeight: lh(23) }]}>{step.text}</Text>
                     {step.timerMinutes ? (
                       <View style={[styles.timerPill, { backgroundColor: c.pointsSoft, borderColor: c.pointsBorder }]}>
                         <Feather name="clock" size={13} color={c.points} />
@@ -575,31 +585,33 @@ export default function RecipeDetailScreen() {
                 <Text style={[styles.noteAuthor, { color: c.wordmarkAccent, fontSize: fs(13) }]}>
                   {n.authorName} • {n.createdAt}
                 </Text>
-                <Text style={[styles.noteBody, { color: c.ink, fontSize: fs(14) }]}>{n.body}</Text>
+                <Text style={[styles.noteBody, { color: c.ink, fontSize: fs(15), lineHeight: lh(21) }]}>{n.body}</Text>
               </View>
             ))}
 
             <View style={styles.tipInputRow}>
               <TextInput
+                testID="bh-input-field"
                 value={tipInput}
                 onChangeText={setTipInput}
                 placeholder={t.recipes.addNotePlaceholder}
                 placeholderTextColor={c.inkMuted}
                 style={[
                   styles.tipInput,
-                  { backgroundColor: c.ground, borderColor: c.border, color: c.ink, fontSize: fs(14) },
+                  { backgroundColor: c.ground, borderColor: c.borderControl, borderWidth: 1, color: c.ink, fontSize: fs(15) },
                 ]}
               />
               <PressScale
                 scaleTo={0.95}
+                haptic
                 onPress={() => {
                   if (!tipInput.trim()) return;
                   addRecipeNote(recipe.id, tipInput);
                   setTipInput('');
                 }}
-                style={[styles.tipSendBtn, { backgroundColor: c.headerBg }]}
+                style={[styles.tipSendBtn, { backgroundColor: c.primary }]}
               >
-                <Text style={[styles.tipSendText, { color: c.headerText, fontSize: fs(14) }]}>
+                <Text style={[styles.tipSendText, { color: c.primaryText, fontSize: fs(14) }]}>
                   {t.recipes.addNoteBtn}
                 </Text>
               </PressScale>
@@ -610,7 +622,12 @@ export default function RecipeDetailScreen() {
       </SmartKeyboardAvoidingView>
 
       {/* Modern Full-Screen Mode Kompor (Segmented Progress, Timer Pod, Ingredients Reference & Up Next) */}
-      <Modal visible={cookOpen} animationType="slide" onRequestClose={() => setCookOpen(false)}>
+      <Modal
+        visible={cookOpen}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => setCookOpen(false)}
+      >
         <View
           style={[
             styles.cookModal,
@@ -861,7 +878,7 @@ export default function RecipeDetailScreen() {
                             timerSec / Math.max(1, (currentStep?.timerMinutes ?? 1) * 60)
                           }
                           running={timerRunning}
-                          fillColor={timerSec === 0 ? '#86EFAC' : '#FDE68A'}
+                          fillColor={timerSec === 0 ? c.timerTrackDone : c.timerTrackActive}
                           reducedMotion={reducedMotion}
                         />
 
@@ -962,7 +979,7 @@ export default function RecipeDetailScreen() {
                             {ing.name}
                           </Text>
                           {qty ? (
-                            <Text style={[styles.ingRefQty, { color: c.headerBg, fontSize: fs(13) }]}>
+                            <Text style={[styles.ingRefQty, { color: c.wordmarkAccent, fontSize: fs(13) }]}>
                               {qty}
                             </Text>
                           ) : null}
@@ -999,12 +1016,12 @@ export default function RecipeDetailScreen() {
                   onPress={() => goStep(stepIdx + 1)}
                   reducedMotion={reducedMotion}
                   outerStyle={{ flex: 1 }}
-                  style={[styles.cookNavPrimary, { backgroundColor: c.headerBg }]}
+                  style={[styles.cookNavPrimary, { backgroundColor: c.primary }]}
                 >
-                  <Text style={[styles.cookNavPrimaryText, { color: c.headerText, fontSize: fs(16) }]}>
+                  <Text style={[styles.cookNavPrimaryText, { color: c.primaryText, fontSize: fs(16) }]}>
                     {t.cookMode.nextBtn}
                   </Text>
-                  <Feather name="arrow-right" size={18} color={c.headerText} />
+                  <Feather name="arrow-right" size={18} color={c.primaryText} />
                 </TactilePressable>
               ) : (
                 <TactilePressable
@@ -1023,49 +1040,16 @@ export default function RecipeDetailScreen() {
           </View>
         </View>
       </Modal>
-      {/* Delete Confirmation Modal */}
-      <Modal
+      {/* Guarded Delete Confirmation Modal with Asymmetric Quick-Exit */}
+      <ConfirmModal
         visible={confirmDeleteOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setConfirmDeleteOpen(false)}
-      >
-        <View style={styles.confirmOverlay}>
-          <DialogCardMotion style={[styles.confirmCard, { backgroundColor: c.surface }]}>
-            <View style={[styles.confirmIcon, { backgroundColor: c.dangerSoft }]}>
-              <Feather name="trash-2" size={22} color={c.danger} />
-            </View>
-            <Text style={[styles.confirmTitle, { color: c.ink, fontSize: fs(18) }]}>
-              {t.recipes.deleteConfirmTitle}
-            </Text>
-            <Text style={[styles.confirmSub, { color: c.inkMuted, fontSize: fs(14) }]}>
-              {fmt(t.recipes.deleteConfirmSub, { title: recipe.title })}
-            </Text>
-            <View style={styles.confirmBtns}>
-              <PressScale
-                scaleTo={0.96}
-                outerStyle={{ flex: 1 }}
-                onPress={() => setConfirmDeleteOpen(false)}
-                style={[styles.confirmCancelBtn, { backgroundColor: c.ground }]}
-              >
-                <Text style={[styles.confirmCancelText, { color: c.ink, fontSize: fs(14) }]}>
-                  {t.recipes.deleteCancel}
-                </Text>
-              </PressScale>
-              <PressScale
-                scaleTo={0.96}
-                outerStyle={{ flex: 1 }}
-                onPress={() => void handleConfirmDelete()}
-                style={[styles.confirmDelBtn, { backgroundColor: c.danger }]}
-              >
-                <Text style={[styles.confirmDelText, { fontSize: fs(14) }]}>
-                  {t.recipes.deleteConfirmBtn}
-                </Text>
-              </PressScale>
-            </View>
-          </DialogCardMotion>
-        </View>
-      </Modal>
+        title={t.recipes.deleteConfirmTitle}
+        message={fmt(t.recipes.deleteConfirmSub, { title: recipe.title })}
+        confirmLabel={t.recipes.deleteConfirmBtn}
+        cancelLabel={t.recipes.deleteCancel}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
     </>
   );
 }
@@ -1151,17 +1135,18 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 10,
     marginRight: 2,
   },
   headerIconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#0E241E',
-    shadowOpacity: 0.06,
+    shadowOpacity: 0.05,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
@@ -1241,15 +1226,16 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   scalerBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   scalerValue: {
     fontFamily: fonts.extrabold,
-    minWidth: 64,
+    fontVariant: ['tabular-nums'],
+    minWidth: 68,
     textAlign: 'center',
   },
   ingredientList: {
@@ -1258,8 +1244,8 @@ const styles = StyleSheet.create({
   ingredientRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
-    gap: 10,
+    paddingVertical: 12,
+    gap: 12,
   },
   dot: {
     width: 7,
@@ -1268,10 +1254,11 @@ const styles = StyleSheet.create({
   },
   ingName: {
     flex: 1,
-    fontFamily: fonts.semibold,
+    fontFamily: fonts.regular,
   },
   ingQty: {
-    fontFamily: fonts.extrabold,
+    fontFamily: fonts.bold,
+    fontVariant: ['tabular-nums'],
   },
   stepList: {
     gap: 14,
@@ -1377,9 +1364,9 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semibold,
   },
   closeCookBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#0E241E',
@@ -1480,6 +1467,7 @@ const styles = StyleSheet.create({
   timerClock: {
     color: '#FFFFFF',
     fontFamily: fonts.extrabold,
+    fontVariant: ['tabular-nums'],
     letterSpacing: 1,
   },
   timerBtns: {

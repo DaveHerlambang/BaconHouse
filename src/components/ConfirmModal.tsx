@@ -1,9 +1,15 @@
 import { Feather } from '@expo/vector-icons';
-import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { DialogCardMotion, PressScale } from '@/components/Motion';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  MOTION,
+  PressScale,
+  USE_NATIVE_DRIVER,
+  useReducedMotion,
+} from '@/components/Motion';
 import { useTheme } from '@/theme/ThemeProvider';
 import { fonts } from '@/theme/themes';
+import { radius, space } from '@/theme/tokens';
 
 interface ConfirmModalProps {
   visible: boolean;
@@ -26,20 +32,89 @@ export function ConfirmModal({
   onCancel,
   icon = 'trash-2',
 }: ConfirmModalProps) {
-  const { theme, fs } = useTheme();
+  const { theme, fs, lh } = useTheme();
+  const reduced = useReducedMotion();
   const c = theme.colors;
+
+  // Keep modal mounted briefly while playing asymmetric quickExit animation (Impeccable animate.md)
+  const [mounted, setMounted] = useState(visible);
+  const anim = useRef(new Animated.Value(visible ? 1 : 0)).current;
+  const exitingRef = useRef(false);
+
+  useEffect(() => {
+    if (visible) {
+      exitingRef.current = false;
+      setMounted(true);
+      anim.setValue(0);
+      Animated.timing(anim, {
+        toValue: 1,
+        duration: reduced ? MOTION.duration.reducedFade : MOTION.duration.dialog,
+        easing: MOTION.easing.emphasizedOut,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }).start();
+    } else if (mounted) {
+      exitingRef.current = true;
+      Animated.timing(anim, {
+        toValue: 0,
+        duration: reduced ? 100 : 150,
+        easing: MOTION.easing.quickExit,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }).start(({ finished }) => {
+        if (finished) {
+          exitingRef.current = false;
+          setMounted(false);
+        }
+      });
+    }
+  }, [visible, mounted, reduced, anim]);
+
+  if (!mounted) return null;
+
+  const safeCancel = () => {
+    if (exitingRef.current) return;
+    onCancel();
+  };
+
+  const safeConfirm = () => {
+    if (exitingRef.current) return;
+    onConfirm();
+  };
 
   return (
     <Modal
-      visible={visible}
+      visible={mounted}
       transparent
       statusBarTranslucent
-      animationType="fade"
-      onRequestClose={onCancel}
+      animationType="none"
+      onRequestClose={safeCancel}
     >
-      <Pressable style={styles.overlay} onPress={onCancel}>
-        <Pressable onPress={(e) => e.stopPropagation?.()} style={styles.cardWrap}>
-          <DialogCardMotion
+      <Animated.View style={[styles.overlay, { opacity: anim }]}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={safeCancel} />
+        <Animated.View
+          style={[
+            styles.cardWrap,
+            {
+              opacity: anim,
+              transform: reduced
+                ? []
+                : [
+                    {
+                      scale: anim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0.94, 1],
+                      }),
+                    },
+                    {
+                      translateY: anim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [10, 0],
+                      }),
+                    },
+                  ],
+            },
+          ]}
+        >
+          <View
             style={[
               styles.card,
               {
@@ -51,8 +126,12 @@ export function ConfirmModal({
             <View style={[styles.iconOrb, { backgroundColor: c.dangerSoft }]}>
               <Feather name={icon} size={22} color={c.danger} />
             </View>
-            <Text style={[styles.title, { color: c.ink, fontSize: fs(17) }]}>{title}</Text>
-            <Text style={[styles.message, { color: c.inkMuted, fontSize: fs(14) }]}>
+            <Text style={[styles.title, { color: c.ink, fontSize: fs(17), lineHeight: lh(23) }]}>
+              {title}
+            </Text>
+            <Text
+              style={[styles.message, { color: c.inkMuted, fontSize: fs(14), lineHeight: lh(21) }]}
+            >
               {message}
             </Text>
 
@@ -60,7 +139,7 @@ export function ConfirmModal({
               <PressScale
                 scaleTo={0.96}
                 outerStyle={{ flex: 1 }}
-                onPress={onCancel}
+                onPress={safeCancel}
                 style={[styles.cancelBtn, { backgroundColor: c.ground }]}
               >
                 <Text style={[styles.cancelText, { color: c.ink, fontSize: fs(14) }]}>
@@ -70,16 +149,17 @@ export function ConfirmModal({
 
               <PressScale
                 scaleTo={0.96}
+                haptic
                 outerStyle={{ flex: 1 }}
-                onPress={onConfirm}
+                onPress={safeConfirm}
                 style={[styles.confirmBtn, { backgroundColor: c.danger }]}
               >
                 <Text style={[styles.confirmText, { fontSize: fs(14) }]}>{confirmLabel}</Text>
               </PressScale>
             </View>
-          </DialogCardMotion>
-        </Pressable>
-      </Pressable>
+          </View>
+        </Animated.View>
+      </Animated.View>
     </Modal>
   );
 }
@@ -90,19 +170,19 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(11, 20, 17, 0.56)',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 20,
+    padding: space.lg,
   },
   cardWrap: {
     width: '100%',
-    maxWidth: 348,
+    maxWidth: 352,
   },
   card: {
     width: '100%',
-    borderRadius: 24,
+    borderRadius: radius.xl,
     borderWidth: 1,
-    padding: 22,
+    padding: space.lg,
     alignItems: 'center',
-    gap: 10,
+    gap: space.sm,
     shadowColor: '#000000',
     shadowOpacity: 0.22,
     shadowRadius: 22,
@@ -110,45 +190,42 @@ const styles = StyleSheet.create({
     elevation: 12,
   },
   iconOrb: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 2,
   },
   title: {
     fontFamily: fonts.extrabold,
     textAlign: 'center',
   },
   message: {
-    fontFamily: fonts.semibold,
+    fontFamily: fonts.regular,
     textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 4,
   },
   btnRow: {
     flexDirection: 'row',
     width: '100%',
-    gap: 10,
-    marginTop: 4,
+    gap: space.sm,
+    marginTop: space.xs,
   },
   cancelBtn: {
     minHeight: 46,
-    borderRadius: 14,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 12,
+    paddingHorizontal: space.sm,
   },
   cancelText: {
-    fontFamily: fonts.extrabold,
+    fontFamily: fonts.bold,
   },
   confirmBtn: {
     minHeight: 46,
-    borderRadius: 14,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 12,
+    paddingHorizontal: space.sm,
   },
   confirmText: {
     color: '#FFFFFF',

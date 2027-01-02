@@ -1,6 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   MOTION,
   PressScale,
@@ -16,6 +17,7 @@ const ERROR_PATTERN = /^(gagal|ukuran|format|izin|error|failed|tidak|belum)/i;
 export function ToastBanner() {
   const toast = useHouseStore((s) => s.toast);
   const clearToast = useHouseStore((s) => s.clearToast);
+  const insets = useSafeAreaInsets();
   const { theme, isDark, fs } = useTheme();
   const reduced = useReducedMotion();
   const c = theme.colors;
@@ -77,7 +79,10 @@ export function ToastBanner() {
   const textColor = '#F8FAFC';
 
   return (
-    <View pointerEvents="box-none" style={styles.wrap}>
+    <View
+      pointerEvents="box-none"
+      style={[styles.wrap, { top: Math.max(insets.top, 12) + 8 }]}
+    >
       <Animated.View
         style={{
           opacity: anim,
@@ -87,13 +92,13 @@ export function ToastBanner() {
                 {
                   translateY: anim.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [18, 0],
+                    outputRange: [-16, 0],
                   }),
                 },
                 {
                   scale: anim.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [0.95, 1],
+                    outputRange: [0.96, 1],
                   }),
                 },
               ],
@@ -129,7 +134,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 16,
     right: 16,
-    bottom: 84,
     alignItems: 'center',
     zIndex: 90,
   },

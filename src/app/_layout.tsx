@@ -45,8 +45,8 @@ function AppStack() {
             name="recipe/new"
             options={{
               title: t.newRecipe.screenTitle,
-              animation: 'slide_from_bottom',
-              gestureEnabled: false,
+              animation: 'slide_from_right',
+              gestureEnabled: true,
             }}
           />
           <Stack.Screen name="note/[id]" options={{ title: t.notes.editorEditTitle }} />

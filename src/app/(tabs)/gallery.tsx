@@ -2,7 +2,6 @@ import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Modal,
   Platform,
   Pressable,
@@ -21,19 +20,25 @@ import {
   FadeInImage,
   FadeSlideIn,
   PressScale,
+  SkeletonCard,
 } from '@/components/Motion';
-import { SmartKeyboardAvoidingView } from '@/components/SmartKeyboardAvoidingView';
+import {
+  SmartKeyboardAvoidingView,
+  useKeyboardVisible,
+} from '@/components/SmartKeyboardAvoidingView';
 import { fmt, useT } from '@/i18n';
 import { useHouseStore } from '@/store/useHouseStore';
 import { useTheme } from '@/theme/ThemeProvider';
 import { fonts } from '@/theme/themes';
+import { radius, space } from '@/theme/tokens';
 import type { GalleryPhoto } from '@/types/models';
 
 export default function GalleryTab() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= 960;
+  const keyboardVisible = useKeyboardVisible();
   const insets = useSafeAreaInsets();
-  const { theme, fs } = useTheme();
+  const { theme, fs, lh } = useTheme();
   const { t, lang } = useT();
   const c = theme.colors;
 
@@ -209,9 +214,15 @@ export default function GalleryTab() {
             </View>
           ) : null}
 
-          {/* Clean Search Bar + Upload Row (No tags/categories!) */}
+          {/* Clean Search Bar (Full-width on Mobile; Desktop pairs with Upload CTA) */}
           <View style={styles.topRow}>
-            <View style={[styles.searchBox, { backgroundColor: c.surface }]}>
+            <View
+              testID="bh-input-shell"
+              style={[
+                styles.searchBox,
+                { backgroundColor: c.surface, borderColor: c.borderControl, borderWidth: 1 },
+              ]}
+            >
               <Feather name="search" size={16} color={c.inkMuted} />
               <TextInput
                 value={searchQuery}
@@ -222,7 +233,7 @@ export default function GalleryTab() {
                   styles.searchInput,
                   {
                     color: c.ink,
-                    fontSize: Platform.OS === 'web' ? Math.max(fs(14), 16) : fs(14),
+                    fontSize: Platform.OS === 'web' ? Math.max(fs(15), 16) : fs(15),
                   },
                 ]}
               />
@@ -237,25 +248,27 @@ export default function GalleryTab() {
               ) : null}
             </View>
 
-            <PressScale
-              scaleTo={0.95}
-              onPress={() => setUploadOpen(true)}
-              style={[styles.uploadBtn, { backgroundColor: c.primary }]}
-            >
-              <Feather name="camera" size={16} color={c.primaryText} />
-              <Text style={[styles.uploadBtnText, { color: c.primaryText, fontSize: fs(13) }]}>
-                {t.gallery.uploadBtn.replace(/^\+\s*/, '')}
-              </Text>
-            </PressScale>
+            {isDesktop ? (
+              <PressScale
+                scaleTo={0.96}
+                hoverLift
+                haptic
+                onPress={() => setUploadOpen(true)}
+                style={[styles.uploadBtn, { backgroundColor: c.primary }]}
+              >
+                <Feather name="camera" size={16} color={c.primaryText} />
+                <Text style={[styles.uploadBtnText, { color: c.primaryText, fontSize: fs(14) }]}>
+                  {t.gallery.uploadBtn.replace(/^\+\s*/, '')}
+                </Text>
+              </PressScale>
+            ) : null}
           </View>
 
-          {/* Asymmetric Bento Grid or Clean Empty State */}
+          {/* Asymmetric Bento Grid or Clean Skeleton / Empty State */}
           {isInitialLoading ? (
-            <View style={[styles.emptyBox, { backgroundColor: c.surface }]}>
-              <ActivityIndicator size="small" color={c.wordmarkAccent} />
-              <Text style={[styles.emptySub, { color: c.inkMuted, fontSize: fs(14) }]}>
-                {lang === 'en' ? 'Loading family gallery...' : 'Memuat galeri keluarga...'}
-              </Text>
+            <View style={styles.bentoStack}>
+              <SkeletonCard surfaceColor={c.surface} shimmerColor={c.surfaceMuted} height={180} lines={2} withMedia />
+              <SkeletonCard surfaceColor={c.surface} shimmerColor={c.surfaceMuted} height={140} lines={2} withMedia />
             </View>
           ) : items.length === 0 ? (
             <FadeSlideIn>
@@ -317,6 +330,25 @@ export default function GalleryTab() {
         </View>
       </ScrollView>
 
+      {/* Mobile Thumb-Zone Primary Upload FAB */}
+      {!isDesktop && !keyboardVisible ? (
+        <View pointerEvents="box-none" style={styles.fabWrap}>
+          <PressScale
+            scaleTo={0.94}
+            haptic
+            accessibilityRole="button"
+            accessibilityLabel={t.gallery.uploadBtn.replace(/^\+\s*/, '')}
+            onPress={() => setUploadOpen(true)}
+            style={[styles.fabBtn, { backgroundColor: c.primary }]}
+          >
+            <Feather name="camera" size={18} color={c.primaryText} />
+            <Text style={[styles.fabText, { color: c.primaryText, fontSize: Math.min(fs(14), 16) }]}>
+              {t.gallery.uploadBtn.replace(/^\+\s*/, '')}
+            </Text>
+          </PressScale>
+        </View>
+      ) : null}
+
       {/* Upload Photo Modal */}
       <Modal visible={uploadOpen} animationType="fade" transparent onRequestClose={() => setUploadOpen(false)}>
         <SmartKeyboardAvoidingView style={{ flex: 1 }}>
@@ -345,6 +377,7 @@ export default function GalleryTab() {
             </PressScale>
 
             <TextInput
+              testID="bh-input-field"
               value={newCaption}
               onChangeText={setNewCaption}
               placeholder={t.gallery.captionPlaceholder}
@@ -374,6 +407,7 @@ export default function GalleryTab() {
       <Modal
         visible={Boolean(lightboxPhoto)}
         animationType="fade"
+        presentationStyle="fullScreen"
         onRequestClose={() => setLightboxId(null)}
       >
         {lightboxPhoto ? (
@@ -468,6 +502,7 @@ export default function GalleryTab() {
 
               <View style={styles.commentComposer}>
                 <TextInput
+                  testID="bh-input-field"
                   value={commentText}
                   onChangeText={setCommentText}
                   placeholder={t.gallery.commentPlaceholder}
@@ -540,65 +575,87 @@ export default function GalleryTab() {
 
 const styles = StyleSheet.create({
   scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 108,
+    paddingHorizontal: space.md,
+    paddingTop: space.sm,
+    paddingBottom: 96,
   },
   scrollContentDesktop: {
-    paddingHorizontal: 32,
-    paddingTop: 26,
-    paddingBottom: 48,
+    paddingHorizontal: space.xl,
+    paddingTop: space.lg,
+    paddingBottom: 76,
   },
   container: {
     width: '100%',
     maxWidth: 760,
     alignSelf: 'center',
-    gap: 14,
+    gap: space.md,
   },
   containerDesktop: {
     maxWidth: 1140,
-    gap: 18,
+    gap: space.lg,
   },
   desktopPageTitle: {
     fontFamily: fonts.extrabold,
-    letterSpacing: -0.4,
+    letterSpacing: -0.3,
   },
   desktopPageSub: {
-    fontFamily: fonts.semibold,
+    fontFamily: fonts.regular,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: space.sm,
   },
   searchBox: {
     flex: 1,
-    minHeight: 44,
-    borderRadius: 999,
-    paddingHorizontal: 14,
+    minHeight: 46,
+    borderRadius: radius.full,
+    paddingHorizontal: space.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: space.xs,
     shadowColor: '#0E241E',
-    shadowOpacity: 0.05,
+    shadowOpacity: 0.04,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
   },
   searchInput: {
     flex: 1,
-    minHeight: 40,
-    fontFamily: fonts.semibold,
+    minHeight: 42,
+    fontFamily: fonts.regular,
   },
   uploadBtn: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: 999,
+    minHeight: 46,
+    paddingHorizontal: space.md,
+    borderRadius: radius.full,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: space.xs,
   },
   uploadBtnText: {
+    fontFamily: fonts.bold,
+  },
+  fabWrap: {
+    position: 'absolute',
+    right: space.md,
+    bottom: 14,
+    zIndex: 55,
+  },
+  fabBtn: {
+    minHeight: 50,
+    paddingHorizontal: 18,
+    borderRadius: radius.full,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    shadowColor: '#0E241E',
+    shadowOpacity: 0.22,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
+  },
+  fabText: {
     fontFamily: fonts.extrabold,
   },
   bentoStack: {
@@ -848,9 +905,9 @@ const styles = StyleSheet.create({
     fontFamily: fonts.extrabold,
   },
   closeBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

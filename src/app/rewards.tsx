@@ -7,6 +7,7 @@ import {
   FadeSlideIn,
   PressScale,
   SlidingSegmentedControl,
+  useReducedMotion,
 } from '@/components/Motion';
 import { PixelCoinIcon } from '@/components/PixelCoinIcon';
 import {
@@ -31,8 +32,9 @@ const POSE_FRAMES: Record<PoseMode, readonly BaconFrameKey[]> = {
 };
 
 export default function RewardsScreen() {
-  const { theme, fs } = useTheme();
+  const { theme, fs, lh } = useTheme();
   const { t, lang } = useT();
+  const reducedMotion = useReducedMotion();
   const c = theme.colors;
 
   const members = useHouseStore((s) => s.members);
@@ -71,12 +73,14 @@ export default function RewardsScreen() {
 
   useEffect(() => {
     setFrameTick(0);
+    // Honor OS Reduce Motion by pausing continuous pose sprite loops (taste-skill + impeccable)
+    if (reducedMotion) return;
     const intervalMs = poseMode === 'walk' ? 210 : poseMode === 'sit' ? 380 : 520;
     const timer = setInterval(() => {
       setFrameTick((prev) => prev + 1);
     }, intervalMs);
     return () => clearInterval(timer);
-  }, [poseMode]);
+  }, [poseMode, reducedMotion]);
 
   const poseFrames = POSE_FRAMES[poseMode];
   const currentFrame = poseFrames[frameTick % poseFrames.length];
@@ -293,11 +297,11 @@ export default function RewardsScreen() {
           <AccessoryIconPreview itemId={item.id} slot={item.slot} size={62} />
         </View>
 
-        <Text style={[styles.itemName, { color: c.ink, fontSize: fs(15) }]} numberOfLines={1}>
+        <Text style={[styles.itemName, { color: c.ink, fontSize: fs(15), lineHeight: lh(20) }]} numberOfLines={1}>
           {lang === 'en' ? item.nameEn : item.nameId}
         </Text>
         <Text
-          style={[styles.itemDesc, { color: c.inkMuted, fontSize: fs(12) }]}
+          style={[styles.itemDesc, { color: c.inkMuted, fontSize: fs(12), lineHeight: lh(17) }]}
           numberOfLines={2}
         >
           {lang === 'en' ? item.descEn : item.descId}

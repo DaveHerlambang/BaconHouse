@@ -296,7 +296,10 @@ export default function SettingsScreen() {
                     <Text
                       style={[
                         styles.pctBadgeText,
-                        { color: textScalePct > 0 ? c.headerText : c.inkMuted },
+                        {
+                          color: textScalePct > 0 ? c.headerText : c.inkMuted,
+                          fontSize: Math.min(fs(12), 14),
+                        },
                       ]}
                     >
                       +{textScalePct}%
@@ -341,7 +344,7 @@ export default function SettingsScreen() {
                 </View>
                 <View style={styles.syncInline}>
                   <PulseDot
-                    color={syncStatus === 'connected' ? c.ready : c.points}
+                    color={syncStatus === 'connected' ? c.ready : c.warning}
                     size={8}
                     active={syncStatus === 'connected'}
                   />
@@ -647,7 +650,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.extrabold,
   },
   profileSub: {
-    fontFamily: fonts.semibold,
+    fontFamily: fonts.regular,
     marginTop: 2,
   },
   chevCircle: {

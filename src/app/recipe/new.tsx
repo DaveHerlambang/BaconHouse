@@ -191,131 +191,141 @@ function DraggableStepCard({
         animatedStyle,
       ]}
     >
-      {/* Clear, Everyday-Friendly Step Card Header Bar */}
-      <View
-        style={[
-          styles.stepHeaderBar,
-          {
-            backgroundColor: isDragging ? c.surfaceMuted : c.ground,
-            borderBottomColor: c.border,
-          },
-        ]}
-      >
-        <View style={styles.stepHeaderLeft}>
-          <View
-            style={[
-              styles.stepBadge,
-              { backgroundColor: isDragging ? c.wordmarkAccent : c.headerBg },
-            ]}
-          >
-            <Text style={styles.stepBadgeText}>{displayNum}</Text>
+      <View style={styles.stepHeaderBarWrap}>
+        <View
+          style={[
+            styles.stepHeaderBar,
+            {
+              backgroundColor: isDragging ? c.surfaceMuted : c.ground,
+              borderBottomColor: c.border,
+            },
+          ]}
+        >
+          <View style={styles.stepHeaderLeft}>
+            <View
+              style={[
+                styles.stepBadge,
+                { backgroundColor: isDragging ? c.wordmarkAccent : c.headerBg },
+              ]}
+            >
+              <Text style={[styles.stepBadgeText, { fontSize: Math.min(fs(12), 14) }]}>
+                {displayNum}
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.stepHeaderTitle,
+                {
+                  color: isDragging ? c.wordmarkAccent : c.ink,
+                  fontSize: fs(13),
+                },
+              ]}
+              numberOfLines={1}
+            >
+              {lang === 'en' ? `Step ${displayNum}` : `Langkah ${displayNum}`}
+            </Text>
           </View>
-          <Text
-            style={[
-              styles.stepHeaderTitle,
-              {
-                color: isDragging ? c.wordmarkAccent : c.ink,
-                fontSize: fs(13.5),
-              },
-            ]}
-            numberOfLines={1}
-          >
-            {lang === 'en' ? `Step ${displayNum}` : `Langkah ${displayNum}`}
-          </Text>
-        </View>
 
-        {total > 1 ? (
-          <View style={styles.stepHeaderActions}>
-            {/* 1-Tap Up / Down buttons (ultra intuitive for 50+ parents) */}
-            <PressScale
-              scaleTo={0.9}
-              disabled={idx === 0 || anyDragging || isSwapping}
-              onPress={() => onMoveByStep(step.id, -1)}
-              accessibilityRole="button"
-              accessibilityLabel={lang === 'en' ? 'Move step up' : 'Pindah langkah ke atas'}
-              style={[
-                styles.stepIconBtn,
-                {
-                  backgroundColor: c.surface,
-                  borderColor: c.border,
-                  opacity: idx === 0 ? 0.35 : 1,
-                },
-              ]}
-            >
-              <Feather name="chevron-up" size={15} color={c.ink} />
-            </PressScale>
-
-            <PressScale
-              scaleTo={0.9}
-              disabled={idx === total - 1 || anyDragging || isSwapping}
-              onPress={() => onMoveByStep(step.id, 1)}
-              accessibilityRole="button"
-              accessibilityLabel={lang === 'en' ? 'Move step down' : 'Pindah langkah ke bawah'}
-              style={[
-                styles.stepIconBtn,
-                {
-                  backgroundColor: c.surface,
-                  borderColor: c.border,
-                  opacity: idx === total - 1 ? 0.35 : 1,
-                },
-              ]}
-            >
-              <Feather name="chevron-down" size={15} color={c.ink} />
-            </PressScale>
-
-            {/* Unmistakable Drag Handle Pill ("≡ Geser" / "≡ Drag") */}
-            <GestureDetector gesture={dragGesture}>
-              <View
-                accessible
-                accessibilityRole="adjustable"
-                accessibilityLabel={
-                  lang === 'en'
-                    ? `Drag to reorder step ${displayNum}`
-                    : `Tahan dan geser langkah ${displayNum}`
-                }
+          {total > 1 ? (
+            <View style={styles.stepHeaderActions}>
+              {/* 1-Tap Up / Down buttons (36pt visual + hitSlop 5 = 46pt hit target) */}
+              <PressScale
+                scaleTo={0.9}
+                haptic
+                hitSlop={5}
+                disabled={idx === 0 || anyDragging || isSwapping}
+                onPress={() => onMoveByStep(step.id, -1)}
+                accessibilityRole="button"
+                accessibilityLabel={lang === 'en' ? 'Move step up' : 'Pindah langkah ke atas'}
                 style={[
-                  styles.dragPill,
+                  styles.stepIconBtn,
                   {
-                    backgroundColor: isDragging ? c.wordmarkAccent : c.surface,
-                    borderColor: isDragging ? c.wordmarkAccent : c.border,
+                    backgroundColor: c.surface,
+                    borderColor: c.borderControl,
+                    opacity: idx === 0 ? 0.35 : 1,
                   },
-                  webHandleStyle as any,
                 ]}
               >
-                <Feather
-                  name="menu"
-                  size={13}
-                  color={isDragging ? '#FFFFFF' : c.inkMuted}
-                />
-                <Text
+                <Feather name="chevron-up" size={16} color={c.ink} />
+              </PressScale>
+
+              <PressScale
+                scaleTo={0.9}
+                haptic
+                hitSlop={5}
+                disabled={idx === total - 1 || anyDragging || isSwapping}
+                onPress={() => onMoveByStep(step.id, 1)}
+                accessibilityRole="button"
+                accessibilityLabel={lang === 'en' ? 'Move step down' : 'Pindah langkah ke bawah'}
+                style={[
+                  styles.stepIconBtn,
+                  {
+                    backgroundColor: c.surface,
+                    borderColor: c.borderControl,
+                    opacity: idx === total - 1 ? 0.35 : 1,
+                  },
+                ]}
+              >
+                <Feather name="chevron-down" size={16} color={c.ink} />
+              </PressScale>
+
+              {/* Unmistakable Drag Handle Pill ("≡ Geser" / "≡ Drag") */}
+              <GestureDetector gesture={dragGesture}>
+                <View
+                  accessible
+                  accessibilityRole="adjustable"
+                  accessibilityLabel={
+                    lang === 'en'
+                      ? `Drag to reorder step ${displayNum}`
+                      : `Tahan dan geser langkah ${displayNum}`
+                  }
                   style={[
-                    styles.dragPillText,
+                    styles.dragPill,
                     {
-                      color: isDragging ? '#FFFFFF' : c.inkMuted,
-                      fontSize: fs(11.5),
+                      backgroundColor: isDragging ? c.wordmarkAccent : c.surface,
+                      borderColor: isDragging ? c.wordmarkAccent : c.borderControl,
                     },
+                    webHandleStyle as any,
                   ]}
                 >
-                  {lang === 'en' ? 'Drag' : 'Geser'}
-                </Text>
-              </View>
-            </GestureDetector>
+                  <Feather
+                    name="menu"
+                    size={14}
+                    color={isDragging ? '#FFFFFF' : c.inkMuted}
+                  />
+                  <Text
+                    style={[
+                      styles.dragPillText,
+                      {
+                        color: isDragging ? '#FFFFFF' : c.inkMuted,
+                        fontSize: Math.min(fs(12), 13.5),
+                      },
+                    ]}
+                  >
+                    {lang === 'en' ? 'Drag' : 'Geser'}
+                  </Text>
+                </View>
+              </GestureDetector>
 
-            {/* Guarded Delete Step Button */}
-            <PressScale
-              scaleTo={0.9}
-              disabled={anyDragging}
-              onPress={onRequestRemoveStep}
-              accessibilityRole="button"
-              accessibilityLabel={
-                lang === 'en' ? `Delete step ${displayNum}` : `Hapus langkah ${displayNum}`
-              }
-              style={[styles.stepTrashBtn, { backgroundColor: c.dangerSoft }]}
-            >
-              <Feather name="trash-2" size={14} color={c.danger} />
-            </PressScale>
-          </View>
-        ) : null}
+              {/* Guarded Delete Step Button with 12px safety separation from reorder controls */}
+              <PressScale
+                scaleTo={0.9}
+                haptic
+                hitSlop={5}
+                disabled={anyDragging}
+                onPress={onRequestRemoveStep}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  lang === 'en' ? `Delete step ${displayNum}` : `Hapus langkah ${displayNum}`
+                }
+                outerStyle={{ marginLeft: 6 }}
+                style={[styles.stepTrashBtn, { backgroundColor: c.dangerSoft }]}
+              >
+                <Feather name="trash-2" size={15} color={c.danger} />
+              </PressScale>
+            </View>
+          ) : null}
+        </View>
       </View>
 
       {/* Clean Full-Width Step Instruction Input */}
@@ -1243,15 +1253,16 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   stepCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepperVal: {
     fontFamily: fonts.extrabold,
-    minWidth: 60,
+    fontVariant: ['tabular-nums'],
+    minWidth: 64,
     textAlign: 'center',
   },
   sectionBlock: {
@@ -1303,6 +1314,9 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
     shadowOffset: { width: 0, height: 10 },
   },
+  stepHeaderBarWrap: {
+    width: '100%',
+  },
   stepHeaderBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1319,19 +1333,18 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   stepBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepBadgeText: {
     color: '#FFFFFF',
     fontFamily: fonts.extrabold,
-    fontSize: 12,
   },
   stepHeaderTitle: {
-    fontFamily: fonts.extrabold,
+    fontFamily: fonts.bold,
   },
   stepHeaderActions: {
     flexDirection: 'row',
@@ -1339,9 +1352,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   stepIconBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 9,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1350,18 +1363,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    height: 30,
+    height: 36,
     paddingHorizontal: 10,
-    borderRadius: 9,
+    borderRadius: 10,
     borderWidth: 1,
   },
   dragPillText: {
-    fontFamily: fonts.extrabold,
+    fontFamily: fonts.bold,
   },
   stepTrashBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 9,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1403,7 +1416,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 10,
-    minHeight: 34,
+    minHeight: 38,
     borderRadius: 12,
     borderWidth: 1,
   },
@@ -1416,30 +1429,31 @@ const styles = StyleSheet.create({
   },
   timerNumInput: {
     fontFamily: fonts.extrabold,
+    fontVariant: ['tabular-nums'],
     width: 30,
     textAlign: 'center',
     paddingVertical: 0,
   },
   timerUnit: {
-    fontFamily: fonts.bold,
+    fontFamily: fonts.semibold,
   },
   qTimerChip: {
-    minWidth: 32,
-    minHeight: 34,
+    minWidth: 38,
+    minHeight: 38,
     paddingHorizontal: 10,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
   qTimerText: {
-    fontFamily: fonts.extrabold,
+    fontFamily: fonts.bold,
   },
   removeTimerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    minHeight: 38,
     borderRadius: 999,
   },
   removeTimerText: {

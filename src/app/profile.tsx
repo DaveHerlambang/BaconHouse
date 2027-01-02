@@ -217,6 +217,7 @@ export default function ProfileScreen() {
 
             <View style={[styles.card, { backgroundColor: c.surface }]}>
               <View
+                testID="bh-input-shell"
                 style={[
                   styles.inputWrap,
                   {
@@ -242,6 +243,7 @@ export default function ProfileScreen() {
               </View>
 
               <View
+                testID="bh-input-shell"
                 style={[
                   styles.inputWrap,
                   {
@@ -267,6 +269,7 @@ export default function ProfileScreen() {
               </View>
 
               <View
+                testID="bh-input-shell"
                 style={[
                   styles.inputWrap,
                   {
@@ -303,11 +306,12 @@ export default function ProfileScreen() {
 
               <PressScale
                 scaleTo={0.97}
+                haptic
                 disabled={passBusy}
                 onPress={() => void handleChangePassword()}
-                style={[styles.savePassBtn, { backgroundColor: c.headerBg, opacity: passBusy ? 0.75 : 1 }]}
+                style={[styles.savePassBtn, { backgroundColor: c.primary, opacity: passBusy ? 0.75 : 1 }]}
               >
-                <Text style={[styles.savePassText, { color: c.headerText, fontSize: fs(15) }]}>
+                <Text style={[styles.savePassText, { color: c.primaryText, fontSize: fs(15) }]}>
                   {passBusy ? t.settings.savingPasswordBtn : t.settings.savePasswordBtn}
                 </Text>
               </PressScale>

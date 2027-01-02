@@ -2,15 +2,21 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Modern theme-aware thin scrollbars for Web (replaces harsh default Windows white scrollbars) */
+/* Modern theme-aware thin scrollbars, keyboard focus rings, and text selection for Web */
 :root {
   --bh-scroll-thumb: rgba(17, 34, 30, 0.2);
   --bh-scroll-thumb-hover: rgba(17, 34, 30, 0.36);
+  --bh-focus-ring: #14453d;
+  --bh-selection-bg: #e1efea;
+  --bh-selection-fg: #11221e;
 }
 
 [data-theme='dark'] {
   --bh-scroll-thumb: rgba(215, 238, 230, 0.22);
   --bh-scroll-thumb-hover: rgba(215, 238, 230, 0.38);
+  --bh-focus-ring: #4adeb0;
+  --bh-selection-bg: #1c3b34;
+  --bh-selection-fg: #eef5f2;
 }
 
 * {
@@ -46,6 +52,37 @@
 
 *::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* Keyboard-only focus ring for interactive controls (WCAG 2.4.7) */
+[role='button']:focus-visible,
+[role='tab']:focus-visible,
+[role='link']:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--bh-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Never draw a raw rectangular browser outline inside rounded React Native Web inputs */
+input:focus,
+textarea:focus,
+input:focus-visible,
+textarea:focus-visible {
+  outline: none !important;
+}
+
+/* Sleek rounded focus ring that hugs outer pill/card borders instead of inner raw inputs */
+[data-testid='bh-input-shell']:focus-within,
+[data-testid='bh-input-field']:focus {
+  border-color: var(--bh-focus-ring) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bh-focus-ring) 22%, transparent);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+::selection {
+  background-color: var(--bh-selection-bg);
+  color: var(--bh-selection-fg);
 }
 
 textarea {

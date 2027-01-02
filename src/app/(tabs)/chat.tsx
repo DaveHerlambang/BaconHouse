@@ -380,7 +380,7 @@ export default function ChatTab() {
   const isDesktop = width >= 960;
   const isDesktopWeb = Platform.OS === 'web' && width >= 768;
 
-  const { theme, isDark, fs } = useTheme();
+  const { theme, isDark, fs, lh } = useTheme();
   const { t, lang } = useT();
   const c = theme.colors;
 
@@ -771,7 +771,7 @@ export default function ChatTab() {
                   <Text
                     style={[
                       styles.bubbleText,
-                      { color: mine ? '#FFFFFF' : c.ink, fontSize: fs(15) },
+                      { color: mine ? '#FFFFFF' : c.ink, fontSize: fs(15), lineHeight: lh(21) },
                     ]}
                   >
                     {msg.body}
@@ -779,7 +779,7 @@ export default function ChatTab() {
                   <Text
                     style={[
                       styles.inlineTimeLabel,
-                      { color: inlineTimeColor, fontSize: fs(10.5) },
+                      { color: inlineTimeColor, fontSize: fs(11), lineHeight: lh(15) },
                     ]}
                   >
                     {msg.createdAt}
@@ -990,12 +990,13 @@ export default function ChatTab() {
           ) : null}
 
           <View
+            testID="bh-input-shell"
             style={[
               styles.composer,
               {
                 backgroundColor: isDesktop ? c.ground : c.surface,
-                borderColor: isDesktop ? c.border : 'transparent',
-                borderWidth: isDesktop ? 1 : 0,
+                borderColor: isDesktop ? c.borderControl : c.border,
+                borderWidth: 1,
               },
             ]}
           >
@@ -1068,8 +1069,9 @@ export default function ChatTab() {
               {activeCall.state === 'ringing' ? (
                 <PressScale
                   scaleTo={0.93}
+                  haptic
                   onPress={() => void acceptCall()}
-                  style={[styles.ctrlBtn, { backgroundColor: '#16A34A' }]}
+                  style={[styles.ctrlBtn, { backgroundColor: c.successAction }]}
                 >
                   <Feather name="phone" size={22} color="#FFFFFF" />
                   <Text style={[styles.ctrlLabel, { color: '#FFFFFF' }]}>
@@ -1218,12 +1220,12 @@ const styles = StyleSheet.create({
   },
   callBtns: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 8,
   },
   callCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1273,9 +1275,9 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   desktopReplyBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1364,18 +1366,18 @@ const styles = StyleSheet.create({
     paddingTop: 1,
   },
   bubbleText: {
-    fontFamily: fonts.semibold,
-    lineHeight: 20,
+    fontFamily: fonts.regular,
     flexShrink: 1,
   },
   inlineTimeLabel: {
-    fontFamily: fonts.bold,
+    fontFamily: fonts.regular,
+    fontVariant: ['tabular-nums'],
     marginLeft: 'auto',
-    lineHeight: 15,
     paddingBottom: 1,
   },
   cardTimeRight: {
-    fontFamily: fonts.bold,
+    fontFamily: fonts.regular,
+    fontVariant: ['tabular-nums'],
     alignSelf: 'flex-end',
     lineHeight: 14,
   },

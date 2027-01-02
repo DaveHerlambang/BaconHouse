@@ -178,8 +178,8 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   brandSub: {
-    fontFamily: fonts.bold,
-    lineHeight: 15,
+    fontFamily: fonts.regular,
+    lineHeight: 16,
   },
   actions: {
     flexDirection: 'row',
@@ -187,9 +187,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   pointsBtn: {
-    minHeight: 42,
-    paddingLeft: 7,
-    paddingRight: 13,
+    minHeight: 44,
+    paddingLeft: 8,
+    paddingRight: 14,
     borderRadius: 999,
     flexDirection: 'row',
     alignItems: 'center',
@@ -209,14 +209,15 @@ const styles = StyleSheet.create({
   },
   pointsText: {
     fontFamily: fonts.extrabold,
+    fontVariant: ['tabular-nums'],
   },
   pointsUnit: {
     fontFamily: fonts.bold,
   },
   settingsBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#0E241E',

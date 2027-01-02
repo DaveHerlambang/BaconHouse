@@ -49,6 +49,22 @@ export function useReducedMotion(): boolean {
 
   useEffect(() => {
     let mounted = true;
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+      cachedReducedMotion = mq.matches;
+      setReduced(mq.matches);
+      const onChange = (e: MediaQueryListEvent) => {
+        cachedReducedMotion = e.matches;
+        if (mounted) setReduced(e.matches);
+      };
+      mq.addEventListener?.('change', onChange);
+      return () => {
+        mounted = false;
+        mq.removeEventListener?.('change', onChange);
+      };
+    }
+
     AccessibilityInfo.isReduceMotionEnabled()
       .then((enabled) => {
         cachedReducedMotion = enabled;
@@ -85,6 +101,7 @@ interface PressScaleProps {
   disabled?: boolean;
   scaleTo?: number;
   haptic?: boolean;
+  hoverLift?: boolean;
   hitSlop?: number | { top?: number; bottom?: number; left?: number; right?: number };
   style?: StyleProp<ViewStyle>;
   outerStyle?: StyleProp<ViewStyle>;
@@ -98,7 +115,8 @@ export function PressScale({
   onPress,
   disabled = false,
   scaleTo = 0.97,
-  haptic = true,
+  haptic = false,
+  hoverLift = false,
   hitSlop,
   style,
   outerStyle,
@@ -108,6 +126,7 @@ export function PressScale({
 }: PressScaleProps) {
   const reduced = useReducedMotion();
   const scale = useRef(new Animated.Value(1)).current;
+  const hoverY = useRef(new Animated.Value(0)).current;
 
   const onPressIn = () => {
     if (disabled || reduced) return;
@@ -129,28 +148,57 @@ export function PressScale({
     }).start();
   };
 
+  const onHoverIn = () => {
+    if (Platform.OS !== 'web' || disabled || reduced) return;
+    Animated.timing(hoverY, {
+      toValue: hoverLift ? -2 : -0.5,
+      duration: 140,
+      easing: MOTION.easing.easeOut,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  };
+
+  const onHoverOut = () => {
+    if (Platform.OS !== 'web' || disabled || reduced) return;
+    Animated.timing(hoverY, {
+      toValue: 0,
+      duration: 140,
+      easing: MOTION.easing.easeOut,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  };
+
   const handlePress = () => {
     if (disabled) return;
     if (haptic) triggerSelectionHaptic();
     onPress?.();
   };
 
+  // Outer wrapper stays static for stable hover hit-testing (Impeccable animate.md);
+  // inner Animated.View carries subtle scale + hover lift without shifting layout bounds.
   return (
-    <Animated.View style={[outerStyle, { transform: [{ scale }] }]}>
-      <Pressable
-        disabled={disabled}
-        onPress={handlePress}
-        onPressIn={onPressIn}
-        onPressOut={onPressOut}
-        hitSlop={hitSlop}
-        accessibilityRole={accessibilityRole}
-        accessibilityLabel={accessibilityLabel}
-        accessibilityState={accessibilityState}
-        style={style}
+    <Pressable
+      disabled={disabled}
+      onPress={handlePress}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
+      onHoverIn={onHoverIn}
+      onHoverOut={onHoverOut}
+      hitSlop={hitSlop}
+      accessibilityRole={accessibilityRole}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={accessibilityState}
+      style={outerStyle}
+    >
+      <Animated.View
+        style={[
+          style,
+          { transform: [{ translateY: hoverY }, { scale }] },
+        ]}
       >
         {children}
-      </Pressable>
-    </Animated.View>
+      </Animated.View>
+    </Pressable>
   );
 }
 
@@ -556,7 +604,126 @@ export function PulseDot({ color, size = 8, active = true }: PulseDotProps) {
   );
 }
 
+interface SkeletonCardProps {
+  surfaceColor: string;
+  shimmerColor: string;
+  height?: number;
+  borderRadius?: number;
+  lines?: number;
+  withMedia?: boolean;
+}
+
+/** Smooth reduced-motion-safe skeleton placeholder replacing plain initial spinners. */
+export function SkeletonCard({
+  surfaceColor,
+  shimmerColor,
+  height,
+  borderRadius = 20,
+  lines = 2,
+  withMedia = false,
+}: SkeletonCardProps) {
+  const reduced = useReducedMotion();
+  const pulse = useRef(new Animated.Value(0.65)).current;
+
+  useEffect(() => {
+    if (reduced) {
+      pulse.setValue(0.75);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 750,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0.45,
+          duration: 750,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse, reduced]);
+
+  return (
+    <View
+      style={[
+        styles.skelCard,
+        { backgroundColor: surfaceColor, borderRadius, minHeight: height },
+      ]}
+    >
+      {withMedia ? (
+        <Animated.View
+          style={[
+            styles.skelThumb,
+            { backgroundColor: shimmerColor, opacity: pulse },
+          ]}
+        />
+      ) : null}
+      <View style={styles.skelLines}>
+        <Animated.View
+          style={[
+            styles.skelBarTitle,
+            { backgroundColor: shimmerColor, opacity: pulse },
+          ]}
+        />
+        {lines >= 2 ? (
+          <Animated.View
+            style={[
+              styles.skelBarSub,
+              { backgroundColor: shimmerColor, opacity: pulse },
+            ]}
+          />
+        ) : null}
+        {lines >= 3 ? (
+          <Animated.View
+            style={[
+              styles.skelBarShort,
+              { backgroundColor: shimmerColor, opacity: pulse },
+            ]}
+          />
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  skelCard: {
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  skelThumb: {
+    width: 64,
+    height: 64,
+    borderRadius: 14,
+  },
+  skelLines: {
+    flex: 1,
+    gap: 8,
+  },
+  skelBarTitle: {
+    height: 15,
+    width: '68%',
+    borderRadius: 8,
+  },
+  skelBarSub: {
+    height: 12,
+    width: '48%',
+    borderRadius: 6,
+  },
+  skelBarShort: {
+    height: 12,
+    width: '32%',
+    borderRadius: 6,
+  },
   segTrack: {
     padding: 3,
   },

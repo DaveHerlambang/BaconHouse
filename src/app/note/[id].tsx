@@ -2,7 +2,6 @@ import { Feather } from '@expo/vector-icons';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -12,8 +11,8 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ConfirmModal } from '@/components/ConfirmModal';
 import {
-  DialogCardMotion,
   FadeSlideIn,
   PressScale,
 } from '@/components/Motion';
@@ -463,50 +462,19 @@ export default function NoteEditorScreen() {
       </View>
 
       {/* Safe Delete Note Confirmation Modal */}
-      <Modal
+      <ConfirmModal
         visible={confirmDeleteOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setConfirmDeleteOpen(false)}
-      >
-        <View style={styles.confirmOverlay}>
-          <DialogCardMotion style={[styles.confirmCard, { backgroundColor: c.surface }]}>
-            <View style={[styles.confirmIcon, { backgroundColor: c.dangerSoft }]}>
-              <Feather name="trash-2" size={22} color={c.danger} />
-            </View>
-            <Text style={[styles.confirmTitle, { color: c.ink, fontSize: fs(18) }]}>
-              {lang === 'en' ? 'Delete this note?' : 'Hapus catatan ini?'}
-            </Text>
-            <Text style={[styles.confirmSub, { color: c.inkMuted, fontSize: fs(14) }]}>
-              {lang === 'en'
-                ? 'This note will be removed from Family Notes.'
-                : 'Catatan ini bakal dihapus dari Catatan Rumah.'}
-            </Text>
-            <View style={styles.confirmBtns}>
-              <PressScale
-                scaleTo={0.96}
-                outerStyle={{ flex: 1 }}
-                onPress={() => setConfirmDeleteOpen(false)}
-                style={[styles.confirmCancelBtn, { backgroundColor: c.ground }]}
-              >
-                <Text style={[styles.confirmCancelText, { color: c.ink, fontSize: fs(14) }]}>
-                  {t.settings.cancelBtn}
-                </Text>
-              </PressScale>
-              <PressScale
-                scaleTo={0.96}
-                outerStyle={{ flex: 1 }}
-                onPress={() => void handleConfirmDelete()}
-                style={[styles.confirmDelBtn, { backgroundColor: c.danger }]}
-              >
-                <Text style={[styles.confirmDelText, { fontSize: fs(14) }]}>
-                  {t.notes.deleteBtn}
-                </Text>
-              </PressScale>
-            </View>
-          </DialogCardMotion>
-        </View>
-      </Modal>
+        title={lang === 'en' ? 'Delete this note?' : 'Hapus catatan ini?'}
+        message={
+          lang === 'en'
+            ? 'This note will be removed from Family Notes.'
+            : 'Catatan ini bakal dihapus dari Catatan Rumah.'
+        }
+        cancelLabel={t.settings.cancelBtn}
+        confirmLabel={t.notes.deleteBtn}
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={() => void handleConfirmDelete()}
+      />
     </SmartKeyboardAvoidingView>
   );
 }
@@ -651,69 +619,5 @@ const styles = StyleSheet.create({
     width: 1,
     height: 22,
     marginHorizontal: 2,
-  },
-  confirmOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(17, 34, 30, 0.45)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  confirmCard: {
-    width: '100%',
-    maxWidth: 360,
-    borderRadius: 24,
-    padding: 22,
-    alignItems: 'center',
-    gap: 10,
-    shadowColor: '#000',
-    shadowOpacity: 0.16,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
-  },
-  confirmIcon: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
-  },
-  confirmTitle: {
-    fontFamily: fonts.extrabold,
-    textAlign: 'center',
-  },
-  confirmSub: {
-    fontFamily: fonts.semibold,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  confirmBtns: {
-    flexDirection: 'row',
-    gap: 10,
-    width: '100%',
-    marginTop: 8,
-  },
-  confirmCancelBtn: {
-    flex: 1,
-    minHeight: 46,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  confirmCancelText: {
-    fontFamily: fonts.bold,
-  },
-  confirmDelBtn: {
-    flex: 1,
-    minHeight: 46,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  confirmDelText: {
-    color: '#FFFFFF',
-    fontFamily: fonts.extrabold,
   },
 });

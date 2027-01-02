@@ -102,9 +102,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -123,14 +123,14 @@ const styles = StyleSheet.create({
   },
   titleLeft: {
     textAlign: 'left',
-    marginLeft: 2,
+    marginLeft: 4,
   },
   rightWrap: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   balanceSpacer: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
   },
 });

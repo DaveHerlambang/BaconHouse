@@ -2,7 +2,6 @@ import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
   RefreshControl,
@@ -13,13 +12,15 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { FadeSlideIn, PressScale } from '@/components/Motion';
+import { FadeSlideIn, PressScale, SkeletonCard } from '@/components/Motion';
 import { RecipeArt } from '@/components/RecipeArt';
+import { useKeyboardVisible } from '@/components/SmartKeyboardAvoidingView';
 import { FRIDGE_FILTERS } from '@/data/seedData';
 import { fmt, useT } from '@/i18n';
 import { useHouseStore } from '@/store/useHouseStore';
 import { useTheme } from '@/theme/ThemeProvider';
 import { fonts } from '@/theme/themes';
+import { radius, space } from '@/theme/tokens';
 import type { Recipe, RecipeIngredient } from '@/types/models';
 
 const PRESET_SYNONYMS: Record<string, string[]> = {
@@ -92,9 +93,11 @@ type GridEntry = { kind: 'recipe'; recipe: Recipe } | { kind: 'add_card' };
 export default function RecipesTab() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= 960;
-  const gridCols = width >= 1340 ? 3 : width >= 900 ? 2 : 1;
+  const keyboardVisible = useKeyboardVisible();
+  // Support 2-column grid starting on iPad / tablet portrait (744px+)
+  const gridCols = width >= 1340 ? 3 : width >= 744 ? 2 : 1;
 
-  const { theme, fs } = useTheme();
+  const { theme, fs, lh } = useTheme();
   const { t, lang } = useT();
   const recipes = useHouseStore((s) => s.recipes);
   const syncStatus = useHouseStore((s) => s.syncStatus);
@@ -193,6 +196,7 @@ export default function RecipesTab() {
   const isInitialLoading = syncStatus === 'syncing' && recipes.length === 0 && !refreshing;
 
   return (
+    <View style={{ flex: 1, backgroundColor: c.ground }}>
     <ScrollView
       style={{ flex: 1, backgroundColor: c.ground }}
       contentContainerStyle={[
@@ -213,11 +217,11 @@ export default function RecipesTab() {
         {/* Editorial Desktop Page Title */}
         {isDesktop ? (
           <View style={styles.desktopHeaderRow}>
-            <View style={{ gap: 2 }}>
-              <Text style={[styles.desktopPageTitle, { color: c.ink, fontSize: fs(26) }]}>
+            <View style={{ gap: 4 }}>
+              <Text style={[styles.desktopPageTitle, { color: c.ink, fontSize: fs(26), lineHeight: lh(32) }]}>
                 {lang === 'en' ? 'Family Recipes' : 'Resep Keluarga'}
               </Text>
-              <Text style={[styles.desktopPageSub, { color: c.inkMuted, fontSize: fs(13.5) }]}>
+              <Text style={[styles.desktopPageSub, { color: c.inkMuted, fontSize: fs(13), lineHeight: lh(19) }]}>
                 {lang === 'en'
                   ? `${recipes.length} saved home dishes — pick what to cook today`
                   : `${recipes.length} resep rumahan tersimpan — pilih mau masak apa hari ini`}
@@ -226,9 +230,9 @@ export default function RecipesTab() {
           </View>
         ) : null}
 
-        {/* Modern Pill Search + Compact Add CTA */}
+        {/* Modern Pill Search (Full-width on Mobile; Desktop pairs with Add CTA) */}
         <View style={styles.topRow}>
-          <View style={[styles.searchBox, { backgroundColor: c.surface, borderColor: c.border, borderWidth: isDesktop ? 1 : 0 }]}>
+          <View testID="bh-input-shell" style={[styles.searchBox, { backgroundColor: c.surface, borderColor: c.borderControl, borderWidth: 1 }]}>
             <Feather name="search" size={17} color={c.inkMuted} />
             <TextInput
               value={query}
@@ -239,27 +243,31 @@ export default function RecipesTab() {
                 styles.searchInput,
                 {
                   color: c.ink,
-                  fontSize: Platform.OS === 'web' ? Math.max(fs(14), 16) : fs(15),
+                  fontSize: Platform.OS === 'web' ? Math.max(fs(15), 16) : fs(15),
                 },
               ]}
             />
             {query.length > 0 ? (
-              <Pressable onPress={() => setQuery('')} hitSlop={8}>
+              <Pressable onPress={() => setQuery('')} hitSlop={10} accessibilityLabel="Clear search">
                 <Feather name="x" size={17} color={c.inkMuted} />
               </Pressable>
             ) : null}
           </View>
 
-          <PressScale
-            scaleTo={0.95}
-            onPress={() => router.push('/recipe/new')}
-            style={[styles.addBtn, { backgroundColor: c.primary }]}
-          >
-            <Feather name="plus" size={17} color={c.primaryText} />
-            <Text style={[styles.addBtnText, { color: c.primaryText, fontSize: fs(14) }]}>
-              {t.recipes.newRecipeBtn.replace(/^\+\s*/, '')}
-            </Text>
-          </PressScale>
+          {isDesktop ? (
+            <PressScale
+              scaleTo={0.96}
+              hoverLift
+              haptic
+              onPress={() => router.push('/recipe/new')}
+              style={[styles.addBtn, { backgroundColor: c.primary }]}
+            >
+              <Feather name="plus" size={17} color={c.primaryText} />
+              <Text style={[styles.addBtnText, { color: c.primaryText, fontSize: fs(14) }]}>
+                {t.recipes.newRecipeBtn.replace(/^\+\s*/, '')}
+              </Text>
+            </PressScale>
+          ) : null}
         </View>
 
         {/* Compact Single-Rail Fridge Ingredient Filter */}
@@ -374,6 +382,7 @@ export default function RecipesTab() {
           {fridgeSearchOpen ? (
             <FadeSlideIn distance={6} duration={180}>
               <View
+                testID="bh-input-shell"
                 style={[
                   styles.fridgeSearchBar,
                   { backgroundColor: c.surface, borderColor: c.border },
@@ -413,13 +422,12 @@ export default function RecipesTab() {
           ) : null}
         </View>
 
-        {/* Clean Modern Recipe Feed (Multi-Column Visual Cards on Desktop, Compact List on Mobile) */}
+        {/* Clean Modern Recipe Feed (Multi-Column Visual Cards on Tablet/Desktop, Compact List on Mobile) */}
         {isInitialLoading ? (
-          <View style={[styles.emptyBox, { backgroundColor: c.surface }]}>
-            <ActivityIndicator size="small" color={c.wordmarkAccent} />
-            <Text style={[styles.emptySub, { color: c.inkMuted, fontSize: fs(14) }]}>
-              {lang === 'en' ? 'Loading family recipes...' : 'Memuat resep keluarga...'}
-            </Text>
+          <View style={styles.listGap}>
+            <SkeletonCard surfaceColor={c.surface} shimmerColor={c.surfaceMuted} withMedia lines={2} />
+            <SkeletonCard surfaceColor={c.surface} shimmerColor={c.surfaceMuted} withMedia lines={2} />
+            <SkeletonCard surfaceColor={c.surface} shimmerColor={c.surfaceMuted} withMedia lines={2} />
           </View>
         ) : filtered.length === 0 ? (
           <FadeSlideIn>
@@ -479,6 +487,7 @@ export default function RecipesTab() {
                     <PressScale
                       key={recipe.id}
                       scaleTo={0.985}
+                      hoverLift
                       outerStyle={{ flex: 1 }}
                       onPress={() => router.push(`/recipe/${recipe.id}`)}
                       style={[
@@ -493,12 +502,12 @@ export default function RecipesTab() {
                       />
                       <View style={styles.desktopCardBody}>
                         <Text
-                          style={[styles.recipeTitle, { color: c.ink, fontSize: fs(17) }]}
+                          style={[styles.recipeTitle, { color: c.ink, fontSize: fs(17), lineHeight: lh(23) }]}
                           numberOfLines={2}
                         >
                           {recipe.title}
                         </Text>
-                        <Text style={[styles.metaMuted, { color: c.inkMuted, fontSize: fs(13) }]}>
+                        <Text style={[styles.metaMuted, { color: c.inkMuted, fontSize: fs(13), lineHeight: lh(18) }]}>
                           {recipe.authorName} •{' '}
                           {fmt(t.recipes.servingsShort, { n: recipe.baseServings })} •{' '}
                           {lang === 'en'
@@ -534,6 +543,7 @@ export default function RecipesTab() {
                 <FadeSlideIn key={recipe.id} delay={Math.min(idx * 35, 140)} distance={8}>
                   <PressScale
                     scaleTo={0.985}
+                    hoverLift
                     onPress={() => router.push(`/recipe/${recipe.id}`)}
                     style={[styles.recipeCard, { backgroundColor: c.surface }]}
                   >
@@ -544,12 +554,12 @@ export default function RecipesTab() {
                     />
                     <View style={styles.recipeInfo}>
                       <Text
-                        style={[styles.recipeTitle, { color: c.ink, fontSize: fs(17) }]}
+                        style={[styles.recipeTitle, { color: c.ink, fontSize: fs(17), lineHeight: lh(23) }]}
                         numberOfLines={2}
                       >
                         {recipe.title}
                       </Text>
-                      <Text style={[styles.metaMuted, { color: c.inkMuted, fontSize: fs(13) }]}>
+                      <Text style={[styles.metaMuted, { color: c.inkMuted, fontSize: fs(13), lineHeight: lh(18) }]}>
                         {recipe.authorName} •{' '}
                         {fmt(t.recipes.servingsShort, { n: recipe.baseServings })}
                       </Text>
@@ -573,90 +583,132 @@ export default function RecipesTab() {
         )}
       </View>
     </ScrollView>
+
+    {/* Mobile Thumb-Zone Primary Create FAB (Easy 1-hand reach; hides with keyboard; Bacon respects right clearance) */}
+    {!isDesktop && !keyboardVisible ? (
+      <View pointerEvents="box-none" style={styles.fabWrap}>
+        <PressScale
+          scaleTo={0.94}
+          haptic
+          accessibilityRole="button"
+          accessibilityLabel={t.recipes.newRecipeBtn.replace(/^\+\s*/, '')}
+          onPress={() => router.push('/recipe/new')}
+          style={[styles.fabBtn, { backgroundColor: c.primary }]}
+        >
+          <Feather name="plus" size={20} color={c.primaryText} />
+          <Text style={[styles.fabText, { color: c.primaryText, fontSize: Math.min(fs(14), 16) }]}>
+            {t.recipes.newRecipeBtn.replace(/^\+\s*/, '')}
+          </Text>
+        </PressScale>
+      </View>
+    ) : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 112,
+    paddingHorizontal: space.md,
+    paddingTop: space.sm,
+    paddingBottom: 96,
   },
   scrollContentDesktop: {
-    paddingHorizontal: 32,
-    paddingTop: 26,
-    paddingBottom: 48,
+    paddingHorizontal: space.xl,
+    paddingTop: space.lg,
+    paddingBottom: 76,
   },
   container: {
     width: '100%',
     maxWidth: 720,
     alignSelf: 'center',
-    gap: 14,
+    gap: space.md,
   },
   containerDesktop: {
     maxWidth: 1140,
-    gap: 18,
+    gap: space.lg,
   },
   desktopHeaderRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: space.sm,
   },
   desktopPageTitle: {
     fontFamily: fonts.extrabold,
-    letterSpacing: -0.4,
+    letterSpacing: -0.3,
   },
   desktopPageSub: {
-    fontFamily: fonts.semibold,
+    fontFamily: fonts.regular,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: space.sm,
   },
   searchBox: {
     flex: 1,
     minHeight: 46,
-    borderRadius: 999,
-    paddingHorizontal: 15,
+    borderRadius: radius.full,
+    paddingHorizontal: space.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: space.xs,
     shadowColor: '#0E241E',
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
     elevation: 2,
   },
   searchInput: {
     flex: 1,
-    fontFamily: fonts.semibold,
-    paddingVertical: 9,
+    fontFamily: fonts.regular,
+    paddingVertical: space.xs,
   },
   addBtn: {
     minHeight: 46,
-    paddingHorizontal: 16,
-    borderRadius: 999,
+    paddingHorizontal: space.md,
+    borderRadius: radius.full,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: space.xs,
   },
   addBtnText: {
+    fontFamily: fonts.bold,
+  },
+  fabWrap: {
+    position: 'absolute',
+    right: space.md,
+    bottom: 14,
+    zIndex: 55,
+  },
+  fabBtn: {
+    minHeight: 50,
+    paddingHorizontal: 18,
+    borderRadius: radius.full,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    shadowColor: '#0E241E',
+    shadowOpacity: 0.22,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
+  },
+  fabText: {
     fontFamily: fonts.extrabold,
   },
   fridgeSection: {
-    gap: 8,
+    gap: space.xs,
   },
   fridgeSearchBar: {
-    minHeight: 44,
-    borderRadius: 14,
+    minHeight: 46,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    paddingLeft: 13,
-    paddingRight: 6,
+    paddingLeft: space.sm,
+    paddingRight: space.xs,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: space.xs,
     shadowColor: '#0E241E',
     shadowOpacity: 0.04,
     shadowRadius: 8,
@@ -665,33 +717,33 @@ const styles = StyleSheet.create({
   },
   fridgeSearchInput: {
     flex: 1,
-    fontFamily: fonts.semibold,
-    paddingVertical: 8,
+    fontFamily: fonts.regular,
+    paddingVertical: space.xs,
   },
   fridgeAddPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 10,
+    gap: space.xxs,
+    paddingHorizontal: space.sm,
+    minHeight: 36,
+    borderRadius: radius.md,
   },
   fridgeAddText: {
-    fontFamily: fonts.extrabold,
+    fontFamily: fonts.bold,
   },
   customChip: {
     flexDirection: 'row',
-    gap: 5,
+    gap: space.xxs,
   },
   chipsRow: {
-    gap: 8,
-    paddingRight: 8,
+    gap: space.xs,
+    paddingRight: space.xs,
     paddingVertical: 2,
   },
   chip: {
-    minHeight: 36,
-    paddingHorizontal: 14,
-    borderRadius: 999,
+    minHeight: 42,
+    paddingHorizontal: space.md,
+    borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#0E241E',
@@ -701,23 +753,23 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   chipText: {
-    fontFamily: fonts.bold,
+    fontFamily: fonts.semibold,
   },
   desktopGrid: {
-    gap: 16,
+    gap: space.md,
   },
   desktopGridRow: {
     flexDirection: 'row',
-    gap: 16,
+    gap: space.md,
   },
   desktopRecipeCard: {
     flex: 1,
-    borderRadius: 22,
+    borderRadius: radius.xl,
     borderWidth: 1,
     overflow: 'hidden',
     shadowColor: '#0E241E',
-    shadowOpacity: 0.07,
-    shadowRadius: 14,
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
     elevation: 2,
   },
@@ -726,19 +778,19 @@ const styles = StyleSheet.create({
     height: 172,
   },
   desktopCardBody: {
-    padding: 15,
-    gap: 5,
+    padding: space.md,
+    gap: space.xxs,
   },
   addInviteCard: {
     flex: 1,
     minHeight: 248,
-    borderRadius: 22,
+    borderRadius: radius.xl,
     borderWidth: 1.5,
     borderStyle: 'dashed',
-    padding: 20,
+    padding: space.lg,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: space.xs,
   },
   addInviteOrb: {
     width: 48,

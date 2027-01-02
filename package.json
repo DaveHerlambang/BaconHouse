@@ -1,6 +1,6 @@
 {
   "name": "baconhouse",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo-google-fonts/nunito": "^0.4.2",

@@ -181,6 +181,7 @@ export default function LoginScreen() {
                     {t.auth.emailLabel}
                   </Text>
                   <TextInput
+                    testID="bh-input-field"
                     value={email}
                     onChangeText={setEmail}
                     autoCapitalize="none"
@@ -192,7 +193,7 @@ export default function LoginScreen() {
                       styles.input,
                       {
                         backgroundColor: c.ground,
-                        borderColor: c.border,
+                        borderColor: c.borderControl,
                         color: c.ink,
                         fontSize: Platform.OS === 'web' ? Math.max(fs(15), 16) : fs(15),
                       },
@@ -205,9 +206,10 @@ export default function LoginScreen() {
                     {t.auth.passwordLabel}
                   </Text>
                   <View
+                    testID="bh-input-shell"
                     style={[
                       styles.passwordRow,
-                      { backgroundColor: c.ground, borderColor: c.border },
+                      { backgroundColor: c.ground, borderColor: c.borderControl },
                     ]}
                   >
                     <TextInput

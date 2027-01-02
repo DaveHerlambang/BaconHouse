@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BaconSprite } from '@/components/BaconSprite';
+import { useReducedMotion } from '@/components/Motion';
 import { useKeyboardVisible } from '@/components/SmartKeyboardAvoidingView';
 import type { BaconFrameKey } from '@/data/baconWardrobe';
 import { useHouseStore } from '@/store/useHouseStore';
@@ -73,13 +74,15 @@ export function BaconPetOverlay() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const keyboardVisible = useKeyboardVisible();
-  const { theme, fs } = useTheme();
+  const reducedMotion = useReducedMotion();
+  const { theme, fs, lh } = useTheme();
   const c = theme.colors;
 
   const isTabScreen = TAB_ROUTES.has(pathname);
   const isNoteEditor = pathname.startsWith('/note/');
   const isDesktopSidebarActive = isTabScreen && width >= 960;
   const isDesktopChat = isDesktopSidebarActive && pathname === '/chat';
+  const hasMobileFab = !isDesktopSidebarActive && (pathname === '/' || pathname === '/index' || pathname === '/notes' || pathname === '/gallery');
   const hasRealComponentLedge = isTabScreen || isNoteEditor;
 
   const SIDEBAR_WIDTH = 264;
@@ -98,18 +101,20 @@ export function BaconPetOverlay() {
       ? SIDEBAR_WIDTH + 18
       : Math.max(8, dockLeft + 14);
 
+  // Reserve right clearance on mobile tabs with a bottom-right Thumb-Zone pill FAB so Bacon never overlaps taps (even on 390pt iPhone 13 at +25% text)
+  const fabRightReserve = hasMobileFab ? 192 : 14;
   const ledgeMaxX = isDesktopChat
     ? Math.max(ledgeMinX + 40, desktopChatLeft + desktopChatWidth - SPRITE_SIZE - 24)
     : isDesktopSidebarActive
       ? Math.max(ledgeMinX + 40, width - SPRITE_SIZE - 24)
-      : Math.max(ledgeMinX + 20, dockLeft + dockWidth - SPRITE_SIZE - 14);
+      : Math.max(ledgeMinX + 20, dockLeft + dockWidth - SPRITE_SIZE - fabRightReserve);
 
   const dragMinX = 8;
   const dragMaxX = Math.max(dragMinX + 20, width - SPRITE_SIZE - 8);
 
   const bottomPad = Math.max(insets.bottom, 10);
   const baseBottom = isDesktopChat
-    ? 82
+    ? 96
     : isDesktopSidebarActive
       ? 6
       : isNoteEditor
@@ -392,7 +397,7 @@ export function BaconPetOverlay() {
   }, [mood, showBacon, hasRealComponentLedge]);
 
   useEffect(() => {
-    if (!showBacon || !hasRealComponentLedge) return;
+    if (!showBacon || !hasRealComponentLedge || reducedMotion) return;
     let stateTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleNext = () => {
       const delay = 2800 + Math.floor(Math.random() * 3400);
@@ -430,7 +435,7 @@ export function BaconPetOverlay() {
     return () => {
       if (stateTimer) clearTimeout(stateTimer);
     };
-  }, [showBacon, hasRealComponentLedge]);
+  }, [showBacon, hasRealComponentLedge, reducedMotion]);
 
   // Smooth horizontal patrol driven directly via Animated.Value (zero React re-renders per tick!)
   useEffect(() => {
@@ -552,7 +557,7 @@ export function BaconPetOverlay() {
               ]}
             >
               <Text
-                style={[styles.bubbleText, { color: c.ink, fontSize: fs(12) }]}
+                style={[styles.bubbleText, { color: c.ink, fontSize: fs(12), lineHeight: lh(17) }]}
                 numberOfLines={3}
               >
                 {bubble}
@@ -597,12 +602,15 @@ const styles = StyleSheet.create({
     left: 0,
     width: SPRITE_SIZE,
     height: SPRITE_SIZE,
-  },
-  actorHitBox: {
-    width: SPRITE_SIZE,
-    height: SPRITE_SIZE,
     alignItems: 'center',
     justifyContent: 'flex-end',
+  },
+  actorHitBox: {
+    width: 50,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    overflow: 'visible',
   },
   groundShadow: {
     position: 'absolute',

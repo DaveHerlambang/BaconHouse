@@ -2,6 +2,20 @@
 
 All notable changes to **BaconHouse** are documented here following `MAJOR.MINOR.PATCH` rules in [VERSIONING.md](./VERSIONING.md).
 
+## [0.3.0] - 2027-01-02
+
+### Added
+- **Unified Design System Tokens (`src/theme/tokens.ts`)**: Standardized 4pt spacing scale (`space`), 4 concentric radii (`radius`), modular 7-step type scale (`typeScale`), and touch-target constants (`touch`), plus proportional `lh()` line-height scaling in `ThemeProvider` so `+25%` text size never crushes line spacing.
+- **Thumb-Zone Mobile Creation FABs & Tablet Grid (`744px+`)**: Moved primary mobile creation buttons (`+ Catet Resep`, `+ Catatan Baru`, `+ Upload Foto`) into the bottom-right Natural Thumb Zone (`bottom: 14px` above the dock, auto-hidden when the keyboard opens, with `192px` Bacon patrol clearance and `16pt` FAB font cap for 390pt iPhone 13 at `+25%` text), freeing full-width mobile search bars and adding 2-column iPad/tablet grids starting at `744px`.
+- **Web Hover Micro-Layer, Keyboard `:focus-visible` & Skeleton Shimmers**: Added desktop pointer hover lift inside `PressScale` (without shifting hit bounds or breaking NativeWind v4 on iOS), high-contrast `:focus-visible` rings & themed text selection in `global.css`, asymmetric `quickExit` animations on `ConfirmModal`, and reduced-motion-aware `SkeletonCard` initial loaders.
+
+### Fixed
+- **P0 Cook Mode Dark Contrast (`2.39:1` → `10.92:1`)**: Fixed unreadable dark ingredient quantities (`ingRefQty`) in `src/app/recipe/[id].tsx` by switching from `c.headerBg` to `c.wordmarkAccent`.
+- **P1 Dark Mode Primary CTA Contrast (`3.18:1` / `2.99:1` → `4.90:1` / `5.02:1`)**: Deepened dark-mode `primary` terracotta/amber across Pandan, Biru, and Jati themes to pass WCAG 2.1 AA with white text, and separated semantic `warning`, `borderControl`, `successAction`, and timer track tokens from `c.points`.
+- **Touch Targets (`≥ 44pt`) & Destructive Safety Separation**: Upgraded Back, Gear, Call, Edit/Delete, Servings Stepper, Filter Chips, Timer Chips, and Step Reorder controls to meet iOS/Android `≥ 44pt` hit areas with a `12px` safety gap before Delete buttons.
+- **Typography Weight Hierarchy & `tabular-nums`**: Activated `Nunito_400Regular` for body/metadata/timestamps to reduce ExtraBold weight inflation, added `tabular-nums` to Cook Mode countdown clocks and counters, re-enabled iOS edge-swipe back on `recipe/new`, toned down haptic overuse in `PressScale`, and honored OS Reduce Motion across Web `matchMedia`, Bacon patrol loops, and Boutique pose animations.
+- **iPhone 13 & iOS 27 Liquid Glass Polish**: Moved `ToastBanner` to top safe-area (`top: Math.max(insets.top, 12) + 8`, slide-down animation) so it never collides with the 34pt Home Indicator, dock, FAB, Bacon, or iOS keyboard; hid mobile FABs while the keyboard is open; widened Bacon–FAB clearance to `192px`; added explicit `presentationStyle="fullScreen"` on Cook Mode and Gallery Lightbox modals; unified `note/[id].tsx` delete confirmation onto `ConfirmModal`; replaced raw square browser input outlines with rounded outer-shell `:focus-within` rings across all inputs; and aligned Desktop Chat Bacon perch height (`96px`) cleanly above the chat composer.
+
 ## [0.2.1] - 2026-12-29
 
 > Run `supabase/migrations/0004_private_realtime_channel.sql` in the Supabase SQL Editor **before** releasing this version.
